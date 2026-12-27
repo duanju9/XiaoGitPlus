@@ -38,6 +38,7 @@
   }
   function external(path, label = 'GitHub ↗') {
     const a = el('a', 'xr-link', label);
+    a.dataset.xrExternal = '';
     a.href = 'https://github.com/' + path;
     a.target = '_blank';
     a.rel = 'noopener noreferrer';
@@ -131,6 +132,77 @@
     go(repo == null ? {view: 'home', tab: 'stars'} : {view: 'repo', repo, tab: 'readme'});
     if (!isOpen()) dialog.showModal();
   }
+
+  // Only routes with a matching native reader view are consumed. Keep system,
+  // sign-in, contribution and download links as ordinary browser navigations.
+  const reserved = /^(?:about|account|apps|auth|codespaces|collections|contact|copilot|customer-stories|dashboard|discussions|education|enterprise|events|explore|features|gist|github-apps|github-copilot|help|integrations|issues|join|login|logout|marketplace|new|notifications|oauth|organizations|orgs|password_reset|pricing|pulls|readme|resources|search|security|sessions?|settings|signup|site|sponsors|stars|topics|trending|users|watching)$/i;
+  const validPart = s => !!s && s.length <= 255 && s !== '.' && s !== '..' && !/[\/\\?#%\u0000-\u001f\u007f]/.test(s);
+  const assetFile = /\.(apk|aab|exe|msi|dmg|deb|rpm|tar|gz|xz|zip|7z|rar|bin|jar|so|dll|pdf|gif|png|jpe?g|webp|mp[34]|webm|woff2?|ttf)$/i;
+  const codePage = (repo, path = '', ref = 'HEAD', type = 'tree') => ({view: 'repo', tab: 'code', repo, path, ref, type});
+  function parseLink(href) {
+    if (typeof href !== 'string' || !/^https:\/\//i.test(href) || href.length > 4096 || /[\\\u0000-\u001f]/.test(href)) return;
+    // Reject dot segments before URL normalization can turn them into a different repository.
+    if (/\/(?:\.|%2e){1,2}(?:\/|$)/i.test(href.split(/[?#]/, 1)[0])) return;
+    let url, parts;
+    try {
+      url = new URL(href);
+      parts = url.pathname.slice(1).replace(/\/$/, '').split('/').map(decodeURIComponent);
+    } catch { return; }
+    const raw = url.hostname === 'raw.githubusercontent.com';
+    if (url.protocol !== 'https:' || url.port || url.username || url.password ||
+        (!raw && !['github.com', 'www.github.com'].includes(url.hostname)) ||
+        !parts.every(validPart) || (!raw && reserved.test(parts[0])) || parts.length < 2 ||
+        url.searchParams.has('download')) return;
+    const repo = parts.splice(0, 2).join('/').replace(/\.git$/i, '');
+    if (!validRepo(repo)) return;
+    const view = raw ? 'raw' : parts.shift();
+    if (!view) return {view: 'repo', tab: 'readme', repo};
+    if (view === 'issues' || view === 'discussions') {
+      if (!parts.length) return {view: 'repo', tab: view, repo};
+      if (parts.length === 1 && /^\d+$/.test(parts[0]) && validId(+parts[0])) {
+        return {view: view === 'issues' ? 'issue' : 'discussion', repo, number: +parts[0]};
+      }
+      return;
+    }
+    if (view === 'releases') {
+      if (!parts.length || (parts.length === 1 && parts[0] === 'latest')) return {view: 'repo', tab: view, repo};
+      if (parts.length > 1 && parts[0] === 'tag') return {view: 'repo', tab: view, repo, tag: parts.slice(1).join('/')};
+      return;
+    }
+    if (!['tree', 'blob', 'raw'].includes(view)) return;
+    if (parts[0] === 'refs' && ['heads', 'tags'].includes(parts[1])) parts.splice(0, 2);
+    const ref = parts.shift();
+    if (!ref || ref.length > 255 || /[\s~^:?*\[]|\.\./.test(ref)) return;
+    const path = parts.join('/');
+    const tree = view === 'tree' || (view === 'blob' && url.pathname.endsWith('/'));
+    if (path.length > 768 || (!tree && (!path || assetFile.test(path)))) return;
+    const page = codePage(repo, path, ref, tree ? 'tree' : 'blob');
+    const pos = url.hash.match(/^#L(\d+)(?:C\d+)?(?:-L?(\d+)(?:C\d+)?)?$/i);
+    if (!tree && pos && validId(+pos[1])) {
+      page.line = +pos[1];
+      if (validId(+pos[2]) && +pos[2] >= page.line) page.lastLine = +pos[2];
+    }
+    return page;
+  }
+  function navigate(href) {
+    if (writing) return false;
+    const page = parseLink(href);
+    if (!page) return false;
+    if (!dialog) createDialog();
+    go(page);
+    if (!isOpen()) dialog.showModal();
+    return true;
+  }
+  document.addEventListener('click', e => {
+    if (e.defaultPrevented || e.button > 0 || e.altKey || e.ctrlKey || e.shiftKey || e.metaKey) return;
+    const a = e.target.closest?.('a[href]');
+    if (!a || a.matches('[download],[data-act],[data-nav],[data-xr-external]') ||
+        a.closest('#ghLogin,#share,#notice,#erase,[data-read-repo],[contenteditable=true]')) return;
+    if (!navigate(a.href)) return;
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
+
   function dispose(p) {
     p.raw?.abort();
     p.root = p.scroll = p.raw = p.notice = null;
@@ -179,6 +251,7 @@
       }
     }
     dialog.replaceChildren(p.root);
+    window.xgitLab?.sync();
     p.scroll.scrollTop = p.top || 0;
     p.root.querySelector('.xr-back').focus({preventScroll: true});
   }
@@ -207,6 +280,7 @@
         const {items, next} = await read(cursor);
         if (!active()) return;
         slot.before(...items);
+        window.xgitLab?.sync();
         shown += items.length;
         if (next != null) return button('加载更多', () => more(next), 'xr-wide');
         return shown ? note('已读到末尾') : status(empty);
@@ -231,29 +305,55 @@
   function repoPage(repo, tab = 'readme') {
     go({view: 'repo', tab, repo});
   }
+  // Temporarily park the reader, so a citation can open a separate reader over Q&A.
+  // Return to the original Star page (including its loaded pages and scroll position).
+  function ask(repo) {
+    const lab=document.getElementById('research');
+    if(!lab || !window.xgitLab || writing)return;
+    if(lab.open){close(); window.xgitLab.ask(repo);return;}
+    const who=user()?.login;
+    current().top=current().scroll.scrollTop;
+    const parked=stack.splice(0);
+    dialog.close();dialog.replaceChildren();
+    lab.addEventListener('close',()=>{
+      if(isOpen()||who!==user()?.login||lab.dataset.settings){parked.forEach(dispose);return;}
+      stack.push(...parked);dialog.showModal();display();window.xgitLab.sync();
+    },{once:true});
+    window.xgitLab.ask(repo);
+  }
+  function researchActions(repo) {
+    const pick=button('+ 对比',()=>window.xgitLab.pick(repo),'xr-soft xr-pick');
+    pick.dataset.repo=repo;
+    const compare=button('开始对比',()=>ask(null),'xr-compare');
+    const actions=row(button('提问',()=>ask(repo),'xr-soft xr-ask'),pick,compare);
+    actions.classList.add('xr-research');
+    return actions;
+  }
   function home(p, body) {
     const me = user();
     const address = el('input','xr-field');
-    address.placeholder = 'owner/repo 或 GitHub 帖子网址';
+    address.placeholder = 'owner/repo 或项目、帖子、代码网址';
     address.setAttribute('aria-label','打开公开仓库');
-    address.autocomplete='off'; address.autocapitalize='off'; address.maxLength=500;
+    address.autocomplete='off'; address.autocapitalize='off'; address.maxLength=4096;
     const problem = note('');
     function visit() {
-      const input = address.value.trim().replace(/^https:\/\/github\.com\//i,'').replace(/[?#].*$/,'').replace(/\/$/,'');
-      const parts = input.split('/');
-      const repo = parts.slice(0,2).join('/').replace(/\.git$/i,'');
-      if (!validRepo(repo)) {problem.textContent='请填写 GitHub 仓库名，例如 mem0ai/mem0。';return;}
-      const number=Number(parts[3]);
-      if (validId(number) && ['issues','discussions'].includes(parts[2])) {
-        go({view:parts[2]==='issues'?'issue':'discussion',repo,number});
-      } else repoPage(repo,['issues','discussions','releases'].includes(parts[2])?parts[2]:'readme');
+      const input = address.value.trim();
+      problem.textContent = '';
+      if (!navigate(/^https:\/\//i.test(input) ? input : 'https://github.com/' + input)) {
+        problem.textContent = '请输入 owner/repo 或公开的 GitHub 项目、帖子、目录或文本文件链接。';
+      }
     }
     address.onkeydown=e=>{ if(e.key==='Enter' && !e.isComposing) visit(); };
     body.append(box(row(grow(address),button('打开项目',visit,'xr-soft')),problem));
     if (!me) {
+      const quick=!!globalThis.xgitMobile?.github;
+      const save=el('input');save.type='checkbox';
       body.append(box(heading('连接 GitHub'),
         note('登录后可查看我的 Star、关注的开发者和收到的公开动态，也可以在公开仓库参与 Issue。'),
-        button('登录 GitHub', login, 'xr-primary xr-wide')));
+        quick&&note('一键登录将复制 8 位设备码并打开 GitHub 官网。在第一个格子粘贴，核对公开仓库读写和讨论读取权限后授权。'),
+        quick&&el('label','xr-row',save,'在此设备加密保存登录'),
+        quick&&button('一键登录 GitHub',()=>account().open(true,save.checked),'xr-primary xr-wide'),
+        button(quick?'其他登录方式':'登录 GitHub', login, quick?'xr-wide':'xr-primary xr-wide')));
       return;
     }
     body.append(box(row(avatar(me), grow(heading('@' + me.login), external(me.login, '个人主页 ↗')),
@@ -263,8 +363,10 @@
       body.append(note('仅显示公开仓库，与本机收藏分开。'));
       list(p, body, '/user/starred', r => {
         if (!validRepo(r.full_name) || r.private !== false || (r.visibility && r.visibility !== 'public')) return null;
-        return cardButton(() => repoPage(r.full_name), heading(r.full_name),
-          r.description && el('div', 'xr-summary', r.description), meta(r.language, `★ ${r.stargazers_count ?? 0}`));
+        const entry=box(cardButton(() => repoPage(r.full_name), heading(r.full_name),
+          r.description && el('div', 'xr-summary', r.description), meta(r.language, `★ ${r.stargazers_count ?? 0}`)),researchActions(r.full_name));
+        entry.classList.add('xr-star-item');
+        return entry;
       }, '还没有为公开仓库加星。');
     } else if (p.tab === 'following') {
       list(p, body, '/user/following', person => {
@@ -310,7 +412,8 @@
     const {repo} = p;
     const star = el('div', 'xr-star');
     body.append(row(grow(heading(repo), external(repo, '公开仓库 ↗')), star),
-      tabs(p, [['readme', 'README'], ['issues', 'Issues'], ['discussions', '讨论'], ['releases', '发布']]));
+      researchActions(repo),
+      tabs(p, [['readme', 'README'], ['issues', 'Issues'], ['discussions', '讨论'], ['releases', '发布'], ['code', '代码']]));
     if (user()) readStar(p, star);
     else star.append(button('登录加星', login, 'xr-soft'));
     if (p.tab === 'readme') {
@@ -322,23 +425,144 @@
       });
     } else if (p.tab === 'issues') issues(p, body);
     else if (p.tab === 'discussions') discussions(p, body);
+    else if (p.tab === 'code') codeBrowser(p, body);
     else releases(p, body);
   }
-  async function readme(p, active) {
-    // The anonymous raw endpoint works independently of REST rate limits.
-    const {repo} = p;
-    const controller = p.raw = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 12000);
-    try {
-      const response = await fetch(`https://raw.githubusercontent.com/${repo}/HEAD/README.md`, {
-        credentials: 'omit', referrerPolicy: 'no-referrer', signal: controller.signal,
-      });
-      if (response.ok && Number(response.headers?.get('content-length') || 0) <= 4 * 1024 * 1024) {
-        const text = await response.text();
-        if (text) return text;
+  function codeBrowser(p, body) {
+    const {repo, ref = 'HEAD', path = '', type = 'tree'} = p;
+    const isFile = type === 'blob';
+    const encoded = [ref, ...(path ? path.split('/') : [])].map(encodeURIComponent).join('/');
+    const crumb = row(grow(note(ref === 'HEAD' ? '默认分支 · HEAD' : '版本 · ' + ref)),
+      external(`${repo}/${type}/${encoded}`, '在 GitHub 查看 ↗'));
+    const location = row(grow(heading(path || '根目录')));
+    if (path) {
+      const parent = path.split('/').slice(0, -1).join('/');
+      location.append(button('上级目录', () => {
+        const prev = stack[stack.length - 2];
+        if (prev?.tab === 'code' && prev.repo === repo && (prev.ref || 'HEAD') === ref &&
+            (prev.path || '') === parent && prev.type !== 'blob') back();
+        else go(codePage(repo, parent, ref));
+      }, 'xr-up xr-soft'));
+    }
+    const slot = el('div', 'xr-group');
+    body.append(box(crumb, location), slot);
+    const ask = file => ref === 'HEAD' && globalThis.xgitResearch?.selectable?.(file) && typeof window.xgitAskFile === 'function'
+      ? button('加入问答', () => window.xgitAskFile(repo, file, ref), 'xr-ask-file xr-soft') : null;
+    load(p, slot, async active => {
+      if (isFile) {
+        const source = await globalThis.xgitResearch.file(repo, path, ref);
+        if (!active()) return;
+        if (typeof source?.text !== 'string') throw Error('未读到文本文件。');
+        if (!source.text) return status('文件为空。');
+        return codeViewer(p, source, ask(path));
       }
-    } catch { /* Nonstandard names, CORS and timeouts fall through to the repository API. */ }
-    finally { clearTimeout(timer); }
+      const entries = await globalThis.xgitResearch.list(repo, path, ref);
+      if (!active()) return;
+      if (!Array.isArray(entries)) throw Error('目录格式异常。');
+      const prefix = path ? path + '/' : '';
+      const files = entries.filter(item => ['tree', 'blob'].includes(item?.type) &&
+        typeof item.path === 'string' && item.path.startsWith(prefix) && validPart(item.path.slice(prefix.length)))
+        .sort((a, b) => a.type === b.type ? a.path.localeCompare(b.path) : a.type === 'tree' ? -1 : 1);
+      if (!files.length) return status('此目录暂无可浏览的文件。');
+      const list = el('div', 'xr-card xr-directory');
+      let cursor = 0;
+      const more = button('显示更多', append, 'xr-wide');
+      function append() {
+        more.remove();
+        for (const item of files.slice(cursor, cursor + 80)) {
+          const folder = item.type === 'tree';
+          const name = item.path.slice(prefix.length);
+          const entry = button(name, () => go(codePage(repo, item.path, ref, item.type)),
+            folder ? 'xr-tree-entry' : 'xr-file-entry');
+          entry.setAttribute('aria-label', `${folder ? '目录' : '文件'} ${name}`);
+          const wrap = row(entry);
+          if (!folder) {
+            const use = ask(item.path);
+            if (use) wrap.append(use);
+          }
+          list.append(wrap);
+        }
+        cursor += 80;
+        if (cursor < files.length) list.append(more);
+      }
+      append();
+      return list;
+    });
+  }
+
+  // Render a bounded window of text nodes; even a file full of newlines should
+  // not create tens of thousands of DOM elements on a phone.
+  function codeViewer(p, source, ask) {
+    const lines = source.text.split(/\r\n?|\n/);
+    if (lines[lines.length - 1] === '') lines.pop();
+    const size = 300;
+    let first = 1;
+    const panel = el('div', 'xr-group xr-source');
+    const numbers = note('');
+    const input = el('input', 'xr-line-input');
+    input.placeholder = '行号';
+    input.inputMode = 'numeric';
+    input.maxLength = 10;
+    input.setAttribute('aria-label', '行号');
+    const feedback = status('', 'xr-error');
+    const code = el('pre', 'xr-code');
+    code.setAttribute('aria-label', p.path);
+    code.tabIndex = 0;
+    const prev = button('上一段', () => show(first - size), 'xr-soft');
+    const next = button('下一段', () => show(first + size), 'xr-soft');
+    const jump = () => {
+      const n = input.value.trim();
+      if (show(/^\d+$/.test(n) ? +n : 0, true)) input.blur();
+    };
+    input.onkeydown = event => { if (event.key === 'Enter' && !event.isComposing) jump(); };
+    const tools = row(input, button('定位', jump, 'xr-jump xr-soft'));
+    if (ask) tools.append(ask);
+    if (source.truncated) panel.append(note('文件较大，仅显示已读取的开头部分。未显示的行请到 GitHub 查看。'));
+    panel.append(tools, feedback, numbers, code);
+    if (lines.length > size) panel.append(row(prev, next));
+    function show(n, highlight = false, last = n) {
+      if (!validId(n) || n > lines.length) {
+        feedback.textContent = `请输入 1 到 ${lines.length} 之间的行号。`;
+        return false;
+      }
+      feedback.textContent = '';
+      first = 1 + Math.floor((n - 1) / size) * size;
+      const end = Math.min(lines.length, first + size - 1);
+      prev.disabled = first <= 1;
+      next.disabled = end >= lines.length;
+      numbers.textContent = `${first}–${end} 行 · ${source.truncated ? '已读取' : '共'} ${lines.length} 行`;
+      const fragment = document.createDocumentFragment();
+      for (let i = first; i <= end; i++) {
+        const active = highlight && i >= n && i <= last;
+        const line = el('span', active ? 'xr-line xr-hit' : 'xr-line', lines[i - 1]);
+        line.dataset.line = i;
+        fragment.append(line);
+      }
+      code.replaceChildren(fragment);
+      code.scrollTop = code.scrollLeft = 0;
+      if (highlight) {
+        input.value = n;
+        const hit = code.querySelector('.xr-hit');
+        const position = () => {
+          if (hit.isConnected && p === current()) {
+            code.scrollTop = Math.max(0, hit.offsetTop - Math.floor(code.clientHeight / 3));
+          }
+        };
+        if (code.isConnected) position();
+        else if (window.requestAnimationFrame) window.requestAnimationFrame(position);
+        else window.setTimeout(position, 0);
+      } else input.value = '';
+      return true;
+    }
+    if (!p.line || p.line > lines.length) show(1);
+    if (p.line) show(p.line, true, p.lastLine);
+    return panel;
+  }
+
+  async function readme(p, active) {
+    const {repo} = p;
+    try {return await globalThis.xgitResearch.readme(repo);}
+    catch { /* Fall back to the signed-in, public-repository-only API. */ }
     if (!active()) return;
     const file = await get(`${repoPath(repo)}/readme`);
     if (!file?.content || file.encoding !== 'base64') throw new Error('README 为空或过大，请前往 GitHub 阅读。');
@@ -361,16 +585,20 @@
   }
   function releases(p, body) {
     body.append(row(grow(heading('版本发布')), external(p.repo + '/releases')));
+    if (p.tag) body.append(row(grow(note('指定版本 · ' + p.tag)),
+      external(`${p.repo}/releases/tag/${encodeURIComponent(p.tag)}`, '在 GitHub 查看与下载 ↗')));
     list(p, body, `${repoPath(p.repo)}/releases`, release => {
       if (release.draft) return null;
       const tag = release.tag_name;
       const card = box(heading(release.name || tag), meta(release.prerelease ? '预发布' : '正式版', tag, date(release.published_at)));
+      if (p.tag && tag === p.tag) card.classList.add('xr-selected-release');
       if (release.body) {
         const details = el('details', 'xr-release', el('summary', '', '版本说明'));
         details.addEventListener('toggle', () => {
           if (details.open && details.childElementCount === 1) details.append(markdown(release.body, p.repo));
         });
         card.append(details);
+        if (p.tag && tag === p.tag) details.open = true;
       }
       card.append(external(`${p.repo}/releases/tag/${encodeURIComponent(tag)}`, '在 GitHub 查看与下载 ↗'));
       return card;
@@ -612,5 +840,5 @@
     return {path, options: {method: 'PATCH', body}};
   }
 
-  window.xgitReader = {open, accountChanged, isOpen, back};
+  window.xgitReader = {open, navigate, accountChanged, isOpen, back, close};
 })();

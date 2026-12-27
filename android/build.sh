@@ -47,7 +47,7 @@ if [[ ! -e "$identity/app.p12" ]]; then
   fi
   keytool -genkeypair -keystore "$identity/app.p12" -storetype PKCS12 -storepass:file "$identity/password" -alias xiaogit -keyalg RSA -keysize 3072 -validity 10000 -dname 'CN=XiaoGit Local Edition'
 fi
-apk="$out/XiaoGit-1.1.0.apk"
+apk="$out/XiaoGit-1.1.3.apk"
 apksigner sign --ks "$identity/app.p12" --ks-pass "file:$identity/password" --ks-key-alias xiaogit --out "$apk" "$out/aligned.apk"
 apksigner verify --verbose "$apk"
 zipalign -c 4 "$apk"

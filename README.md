@@ -1,12 +1,20 @@
-# 小Git书 · Android 1.1.0
+# 小Git书 · Android 1.1.3
 
-在手机上发现开源项目、读 README 和帖子，再让 AI 用表格对比最多 4 个公开仓库。
+从 GitHub 热榜、我的 Star 或本机收藏选项目，在手机上读文档、看源码，让 AI 对比最多 4 个公开仓库。
 
-**[下载 Android 安装包（APK）](https://github.com/duanju9/xiaogit/releases/download/v1.1.0/XiaoGit-1.1.0.apk)**　·　[版本说明与校验值](https://github.com/duanju9/xiaogit/releases/tag/v1.1.0)　·　[从源码构建](android/README.md)
+**[下载 Android 1.1.3（APK）](https://github.com/duanju9/xiaogit/releases/download/v1.1.3/XiaoGit-1.1.3.apk)**　·　[版本说明](https://github.com/duanju9/xiaogit/releases/tag/v1.1.3)　·　[SHA-256 校验值](https://github.com/duanju9/xiaogit/releases/download/v1.1.3/SHA256SUMS.txt)　·　[从源码构建](android/README.md)
 
-Android 8.0 及以上，建议使用最新版 Android System WebView。浏览公开项目不需要登录或填写模型密钥。同签名的 1.0.0 用户可直接安装更新，无需卸载。
+需要 Android 8.0 及以上，建议使用最新版 Android System WebView。浏览公开项目不需要登录或填写模型密钥。已安装本分支同签名旧版的用户可直接覆盖升级，无需卸载。
 
 这是 [duanju9](https://github.com/duanju9) 基于 [bigww41/xiaogit](https://github.com/bigww41/xiaogit) 维护的社区分支，不是上游官方 Android 发行版。感谢原作者！
+
+## 从 1.1.0 升级，有哪些变化？
+
+- **1.1.3 · 从收藏和热榜提问**：打开「热榜 → GitHub 热榜」查看[日榜、周榜和月榜](https://github.com/trending)，按原榜顺序显示排名与新增 Star。点「提问」，或从「本机收藏」「我的 Star」「GitHub 热榜」混选项目对比。修复部分硬件仓库显示 0 字符的问题，支持 `README.mdx` 和子目录说明文档。
+- **1.1.2 · 一键登录**：在「GitHub」点「一键登录 GitHub」，应用复制短码并打开官网。在第一个格子粘贴，核对账号和权限后授权，切回应用即可。无需自行注册 OAuth 应用。
+- **1.1.1 · 应用内读源码**：常用仓库、帖子及源码链接在应用内打开。问架构和实现时，自动模式会尝试读取相关源码。也可以在「代码」里选文件，点回答中的引用跳转到原文。
+
+**试一下硬件项目：** 在项目问答中加入 [ZitaoTech/Hackberry-Pi_Zero](https://github.com/ZitaoTech/Hackberry-Pi_Zero)，选「核心架构是什么？」并点「检查资料」。展开可核对主说明、屏幕、键盘和 I²C 等资料。检查不调用模型；只读取文本，不解析 PDF、图片或固件。
 
 ## 在手机上怎么用？
 
@@ -45,10 +53,10 @@ DSH 面板嵌入线上站点，需要能访问 GitHub Pages。WorkBuddy 优先�
 ## 项目阅读、问答与 GitHub 账号
 
 - 在项目卡片或详情中选择「项目与帖子」，也可在顶部 GitHub 入口粘贴公开仓库、Issue 或讨论链接。支持阅读 README、Issues、讨论及发布记录。GitHub 讨论需要登录，在官网参与。
-- 点「提问」或在「AI 探索」中选择最多 4 个公开仓库。先用「检查资料」查看摘录，不调用模型。普通模式读取 README，深度模式还会尝试读取公开文档、依赖和源码片段，并非完整源码审计。读取受网络、限流和仓库结构影响。公开资料在本机缓存 30 分钟；「刷新」绕过缓存。
+- 「项目问答」提供自动、仅 README、深度三种模式。登录后优先通过 GitHub API 读取公开仓库的 README 和目录树；限流或超时时尝试公开页面与文件直链。文件摘录不等于完整源码审计。公开资料在本机缓存 30 分钟；「刷新」重新取材。
 - 发送问题时，项目摘录、问题与至多 4 轮历史发送给所选模型，深度模式可能花费更多 Token。会话不持久保存。回答、帖子中的 Markdown 经 markdown-it 和 DOMPurify 处理。
 - 登录可查看公开 Star、关注列表和收到的公开事件；本机收藏与 Star 相互独立。在有权限的公开仓库可加星、取消加星、新建 Issue、评论及编辑本人的内容。提交前请核对目标账号、仓库和公开内容。退出不会撤销已发表内容或 GitHub 授权。
-- 网页端个人访问令牌仅当前页面使用。安卓端支持个人访问令牌或自有 OAuth App 的设备授权，可选用 Android Keystore 加密保存。账号凭据与模型密钥独立，请仅授权所需权限，切勿填入问答框。
+- 网页端个人访问令牌仅当前页面使用。安卓端支持 GitHub 设备授权，也可通过「其他登录方式」使用自己的 OAuth App 或个人访问令牌，可选用 Android Keystore 加密保存。GitHub 账号不提供 AI 额度；请勿把令牌或密钥填入问答框。
 
 ## 使用与隐私
 

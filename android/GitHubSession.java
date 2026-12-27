@@ -13,10 +13,14 @@ import org.json.*;
 /** Only the bundled GitHub reader uses this transport; never give its bearer to WebView. */
 final class GitHubSession {
     private static final String API = "https://api.github.com";
+    // Public identifier for the community Android client. Device Flow has no client secret.
+    private static final String DEFAULT_CLIENT = "Ov23liYFWUIlgQR7LAe3";
     private static final String REPO = "[A-Za-z0-9-]+/[A-Za-z0-9_.-]+";
     private final SharedPreferences store;
     private final Callable<SecretKey> deviceKey;
     private String bearer = "", login = "", device = "", client = "";
+    private String displayCode = "";
+    private long validUntil;
     private int generation;
     GitHubSession(SharedPreferences prefs, Callable<SecretKey> key) {
         store = prefs; deviceKey = key;
@@ -35,6 +39,12 @@ final class GitHubSession {
     private synchronized JSONObject current() throws JSONException {
         return response(200, new JSONObject().put("login", login).put("saved",store.contains("data")));
     }
+    private synchronized void resetDevice() {
+        generation++; client=""; device=""; displayCode=""; validUntil=0;
+    }
+    synchronized String activationCode(int ticket) {
+        return ticket==generation && validUntil>android.os.SystemClock.elapsedRealtime() ? displayCode : "";
+    }
     private JSONObject connect(String token, boolean remember, int gen) throws Exception {
         if (!token.matches("[A-Za-z0-9_.-]{12,512}")) return response(401,false);
         JSONObject profile = send(API+"/user", "GET", token, null);
@@ -50,7 +60,7 @@ final class GitHubSession {
                 edit.putString("iv",Base64.encodeToString(c.getIV(),2)).putString("data",Base64.encodeToString(c.doFinal(data),2));
             }
             if (!edit.commit()) return response(507,false);
-            bearer=token; login=name; device=""; generation++;
+            bearer=token; login=name; resetDevice();
             return current();
         }
     }
@@ -64,35 +74,42 @@ final class GitHubSession {
         synchronized(this) {
             if (action.equals("current")) return current();
             if (action.equals("cancel") || action.equals("logout")) {
-                generation++; device=""; client="";
+                resetDevice();
                 if (action.equals("logout")) {
                     bearer=""; login="";
                     if (!store.edit().clear().commit()) return response(507,false);
                 }
                 return current();
             }
-            if (action.equals("begin") || action.equals("token")) { generation++; device=""; }
+            if (action.equals("begin") || action.equals("token")) resetDevice();
             secret=bearer; user=login; code=device; clientId=client; gen=generation;
         }
         if (action.equals("token")) return connect(p.getString("token"),p.optBoolean("remember"),gen);
         if (action.equals("begin")) {
-            String id = p.getString("client");
-            if (!id.matches("[A-Za-z0-9_.-]{8,100}")) return response(400,false);
+            String id = p.optString("client", "").trim();
+            if (id.isEmpty()) id=DEFAULT_CLIENT;
+            if (!id.matches("[A-Za-z0-9]{8,100}")) return response(400,false);
             JSONObject result = send("https://github.com/login/device/code", "POST", "", new JSONObject()
                 .put("client_id",id).put("scope","public_repo read:discussion"));
+            if (result.getInt("status")!=200) return result;
             JSONObject data = result.optJSONObject("data");
-            if (data==null || !data.has("device_code")) return response(400,false);
+            if (data==null || !data.has("device_code") || !"https://github.com/login/device".equals(data.optString("verification_uri"))) return response(400,false);
+            String visible=data.getString("user_code");
+            int ttl=Math.min(900,data.optInt("expires_in",900));
+            if(!visible.matches("[A-Z0-9]{4}-[A-Z0-9]{4}") || ttl<=0) return response(400,false);
             synchronized(this) {
                 if (generation!=gen) return response(409,false);
                 client=id; device=data.getString("device_code");
+                displayCode=visible;validUntil=android.os.SystemClock.elapsedRealtime()+ttl*1000L;
             }
-            return response(200,new JSONObject().put("user_code",data.getString("user_code"))
-                .put("expires_in",data.optInt("expires_in",900)).put("interval",data.optInt("interval",5)));
+            return response(200,new JSONObject().put("user_code",visible).put("ticket",gen)
+                .put("expires_in",ttl).put("interval",data.optInt("interval",5)));
         }
         if (action.equals("poll")) {
-            if (code.isEmpty()) return response(409,false);
+            if (code.isEmpty() || p.optInt("ticket",-1)!=gen || activationCode(gen).isEmpty()) return response(409,false);
             JSONObject result = send("https://github.com/login/oauth/access_token", "POST", "", new JSONObject()
                 .put("client_id",clientId).put("device_code",code).put("grant_type","urn:ietf:params:oauth:grant-type:device_code"));
+            if (result.getInt("status")!=200) return result;
             JSONObject data = result.optJSONObject("data");
             if (data == null) return response(400,false);
             if (data.has("access_token")) return connect(data.getString("access_token"),p.optBoolean("remember"),gen);
@@ -125,7 +142,7 @@ final class GitHubSession {
         HttpURLConnection c=(HttpURLConnection)new URL(url).openConnection();
         try {
             c.setConnectTimeout(10000); c.setReadTimeout(20000); c.setUseCaches(false); c.setInstanceFollowRedirects(false);
-            c.setRequestMethod(method); c.setRequestProperty("User-Agent","XiaoGit-Android/1.1");
+            c.setRequestMethod(method); c.setRequestProperty("User-Agent","XiaoGit-Android/1.1.2");
             c.setRequestProperty("Accept","application/json");
             if (!token.isEmpty()) c.setRequestProperty("Authorization","Bearer "+token);
             if (body != null || method.equals("PUT")) {

@@ -1,6 +1,6 @@
 # Android 实验版
 
-应用使用系统 WebView，最低 Android 8，需较新的 Android System WebView。只有联网权限。应用内置页面和精选数据，不包含任何用户凭据、模型或第三方登录应用的 Client ID。浏览与模型调用不需要启动本机 Node 服务；新项目双语翻译可选用同一设备的 `127.0.0.1:5178`，参见 [安装步骤](../INSTALL.md)。
+应用使用系统 WebView，最低 Android 8，需较新的 Android System WebView。只有联网权限。内置页面、精选数据和本社区版 OAuth 应用的公开 Client ID，不包含 Client Secret、用户凭据或模型密钥。浏览与模型调用不需要启动本机 Node 服务；新项目双语翻译可选用同一设备的 `127.0.0.1:5178`，参见 [安装步骤](../INSTALL.md)。
 
 ## 从源码构建
 
@@ -20,14 +20,20 @@ bash android/build.sh
 
 ## 登录与权限
 
-默认匿名浏览。要使用账号功能，可在「GitHub → 登录 GitHub」使用自己的个人访问令牌，或者在 GitHub Developer settings 注册自己的 OAuth App 并启用 Device Flow，只填写公开的 Client ID。设备授权请求 `public_repo read:discussion`，其中 `public_repo` 含公开仓库写权限。细粒度令牌按需选择 Starring、Issues 和 Discussions 权限；对其他用户仓库的写入可能受限。请在 GitHub 官网核对授权，勿向应用提供密码或 Client Secret。登录与模型接口相互独立。
+默认匿名浏览。「GitHub → 一键登录 GitHub」会复制本次设备码并打开官网。将短码粘贴到第一个格子，核对账号、应用及权限后自行授权，切回应用查看结果。设备授权请求 `public_repo read:discussion`，其中 `public_repo` 含公开仓库写权限。不要把设备码发给他人。应用不需要 GitHub 密码或 Client Secret。
+
+「其他登录方式」支持个人访问令牌，也可使用启用 Device Flow 的自有 OAuth App 的公开 Client ID。自行分发的分支建议替换 `GitHubSession.java` 中的 `DEFAULT_CLIENT`。GitHub 登录与模型接口相互独立。
 
 ## 验证
 
 ```sh
 node android/research-test.mjs
+node android/hardware-test.mjs
+node android/trending-test.mjs
 # 可选：访问三个公开仓库验证 README 与补充取材
 node android/research-test.mjs --live
+node android/hardware-test.mjs --live
+node android/trending-test.mjs --live --build=.android-build/build.XXXXXXXX
 # 将下面的构建目录替换为本次构建输出 APK 所在的目录
 npm install --prefix .android-build/tests --ignore-scripts --no-audit --no-fund jsdom@26
 NODE_PATH="$PWD/.android-build/tests/node_modules" node android/test.mjs .android-build/build.XXXXXXXX

@@ -77,13 +77,28 @@
     }
     return data;
   }
-  function abort() { clearTimeout(timer); attempt++; }
-  function dismiss() { abort(); modal.close(); }
+  let clock, wake;
+  function abort() { clearTimeout(timer); clearInterval(clock); wake=null; attempt++; }
+  window.addEventListener('xgit-foreground',()=>wake?.());
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)wake?.();});
+  function dismiss() { abort(); modal.close(); modal.replaceChildren(); }
   function status(text) { if ($('#ghMsg')) $('#ghMsg').textContent=text; }
   function done(p) {setProfile(p);dismiss();window.xgitReader?.accountChanged();}
   async function login(device) {
     abort(); const seq=attempt, remember=!!$('#ghKeep')?.checked;
     const button=$('#ghConnect'); button.disabled=true;
+    if($('#ghCode')) {$('#ghCode').hidden=true;$('#ghCode b').textContent='';$('#ghKeep').disabled=true;$('#ghClient').disabled=true;}
+    function failed(message) {
+      if(seq!==attempt)return;
+      abort();
+      if(device) {
+        invoke('cancel').catch(()=>{});
+        $('#ghCode').hidden=true;$('#ghCode b').textContent='';
+        button.textContent='重新获取设备码';
+      }
+      if($('#ghKeep')) {$('#ghKeep').disabled=false;$('#ghClient').disabled=false;}
+      button.hidden=false;button.disabled=false;status(message);
+    }
     try {
       status('正在连接 GitHub…');
       if (!device) {
@@ -94,42 +109,79 @@
         if(!native()) session=token;
         return done(result);
       }
-      const auth=await invoke('begin',{client:$('#ghClient').value.trim()});
+      const client=$('#ghClient').value.trim();
+      const auth=await invoke('begin',{client});
       if(seq!==attempt)return;
       let delay=Math.max(5,auth.interval)*1000;
       const expiry=Date.now()+auth.expires_in*1000;
+      const ticket=auth.ticket;
+      let next=Date.now()+delay, polling=false, activating=false;
+      button.hidden=true;
       $('#ghCode').hidden=false; $('#ghCode b').textContent=auth.user_code;
-      status('在 GitHub 官网核对账号和权限，授权后切回此处。');
-      const poll=async()=>{
+      $('#ghOptions').open=false;
+      const tick=()=>{
         if(seq!==attempt)return;
+        const remaining=Math.max(0,Math.ceil((expiry-Date.now())/1000));
+        $('#ghTime').textContent=`有效期剩余 ${Math.floor(remaining/60)}:${String(remaining%60).padStart(2,'0')}`;
+        if(!remaining&&!polling)failed('设备码已过期。请重新获取，只使用最新的一组。');
+      };
+      async function activate(copy,open) {
+        if(activating||seq!==attempt)return;
+        activating=true;
         try {
-          if(Date.now()>=expiry)throw error(400,'授权码过期，请重新获取');
-          const p=await invoke('poll',{remember});
+          const r=await invoke('activate',{ticket,copy,open});
+          if(seq!==attempt)return;
+          status(copy&&!r.copied?'未能自动复制。请手动复制上方短码，再打开官网。':
+            open&&!r.opened?'未能打开浏览器。请在浏览器中访问 https://github.com/login/device。':
+            (r.copied?'已复制 8 位设备码。':'')+'在 GitHub 第一个格子粘贴，核对权限后授权，再切回这里。');
+        }catch {if(seq===attempt)status('请手动复制上方短码，前往 github.com/login/device。');}
+        finally{activating=false;}
+      }
+      $('#ghCopy').onclick=()=>activate(true,false);
+      $('#ghVisit').onclick=()=>activate(false,true);
+      $('#ghRenew').onclick=()=>{if(!polling&&!activating)login(true);};
+      const poll=async()=>{
+        if(seq!==attempt||polling)return;
+        clearTimeout(timer);
+        if(Date.now()>=expiry)return failed('设备码已过期，请重新获取。');
+        if(Date.now()<next){timer=setTimeout(poll,next-Date.now());return;}
+        polling=true;$('#ghRenew').disabled=true;
+        try {
+          const p=await invoke('poll',{remember,ticket});
           if(seq!==attempt)return;
           if(p.login)return done(p);
           if(p.error==='slow_down')delay+=5000;
-          else if(p.error!=='authorization_pending')throw error(400,'授权已取消或过期，请重新获取');
-          timer=setTimeout(poll,delay);
-        }catch(e){if(seq===attempt){status(e.message);button.disabled=false;}}
+          else if(p.error==='access_denied')return failed('你已取消 GitHub 授权。');
+          else if(p.error!=='authorization_pending')return failed('设备码无效或已过期，请重新获取。');
+        }catch(e){
+          if(seq!==attempt)return;
+          if(e.status!==0&&e.status!==429&&!(e.status>=500))return failed(e.message);
+          delay=Math.min(60000,delay+5000);status('暂时无法确认授权，稍后自动重查，请勿重复授权。');
+        }finally{polling=false;}
+        if(seq!==attempt)return;
+        $('#ghRenew').disabled=false;next=Date.now()+delay;timer=setTimeout(poll,delay);
       };
-      timer=setTimeout(poll,delay);
-    } catch(e){ if(seq===attempt){status(e.message);button.disabled=false;} }
+      wake=()=>{tick();poll();}; tick(); clock=setInterval(tick,1000);timer=setTimeout(poll,delay);
+      status('正在复制设备码并打开 GitHub 官网…');
+      await activate(true,true);
+    } catch(e){failed(e.message);}
   }
-  function open() {
+  function open(quick=false,save=false) {
+    if(modal.open)return;
     const device=!!native();
     modal.innerHTML=`<div class="gh-top row"><strong>GitHub 账号</strong><button class="push pill" id="ghDismiss">关闭</button></div>
       <div class="gh-body">${profile ? `<h3 id="ghName"></h3><p>${profile.saved?'已在设备上加密保存':'仅在本次运行有效'}。退出只会清除本机凭据。如需撤销授权，请前往 GitHub 设置。</p><button id="ghLogout" class="pill">退出并移除凭据</button><a href="https://github.com/settings/applications" target="_blank" rel="noopener noreferrer">管理 GitHub 授权 ↗</a>` : `
       <p>同步 GitHub Star、查看关注动态、在公开仓库发 Issue 和评论。本机收藏独立保存，不自动加星。凭据只发送至 GitHub，不提供给 AI。</p>
       ${device?`<div class="row"><button id="useDevice" class="pill">官网授权</button><button id="usePat" class="pill">个人令牌</button></div>
-      <section id="ghDevice"><p>本地自签版没有共享的 OAuth 身份。请使用自己的 OAuth App，开启 Device Flow，填写公开的 Client ID。无需 Client Secret。</p>
-      <a href="https://github.com/settings/developers" target="_blank" rel="noopener noreferrer">管理 GitHub OAuth Apps ↗</a>
-      <input id="ghClient" placeholder="OAuth App Client ID" autocomplete="off"><small>请求 public_repo 和 read:discussion；public_repo 包含公开仓库写权限，授权前请核对范围。</small>
-      <div id="ghCode" hidden><b></b><a href="https://github.com/login/device" target="_blank" rel="noopener noreferrer">前往 GitHub 输入设备码 ↗</a></div></section>`:''}
+      <section id="ghDevice"><p>自动复制设备码并打开 GitHub 官网。在第一个格子粘贴短码，确认授权后切回小Git书。</p>
+      <small>请求 public_repo（含公开仓库写权限）和 read:discussion。请核对应用及账号，勿向他人提供设备码。</small>
+      <div id="ghCode" hidden><b></b><span id="ghTime"></span><div class="row wrap"><button id="ghCopy" class="pill">复制短码</button><button id="ghVisit" class="pill">打开官网</button><button id="ghRenew" class="pill">换新码</button></div></div>
+      <details id="ghOptions"><summary>高级：使用自己的 OAuth 应用</summary><input id="ghClient" placeholder="选填 Client ID，留空使用内置应用" autocomplete="off" autocapitalize="off" spellcheck="false"><small>自定义应用需启用 Device Flow，不要填 Client Secret。</small></details></section>`:''}
       <section id="ghPat" ${device?'hidden':''}><p>仅在此处填 GitHub 访问令牌，勿填账号密码或 AI 密钥。按需授予最小权限：账号 Starring 读写、公开仓库 Issues 读写、Discussions 读取。细粒度令牌对他人仓库的操作可能受限。</p>
       <a href="https://github.com/settings/tokens?type=beta" target="_blank" rel="noopener noreferrer">在 GitHub 创建个人令牌 ↗</a>
       <input type="password" id="ghToken" placeholder="GitHub 访问令牌" autocomplete="off"></section>
       ${device?'<label><input id="ghKeep" type="checkbox"> 在 Android 密钥库保护下保存</label>':'<small>网页仅在本次页面使用，刷新后需要重连。</small>'}
-      <button class="primary" id="ghConnect">${device?'获取设备码':'连接账号'}</button>`}<p role="status" id="ghMsg"></p></div>`;
+      <button class="primary" id="ghConnect">${device?'一键登录 GitHub':'连接账号'}</button>`}<p role="status" id="ghMsg"></p></div>`;
     modal.showModal();
     $('#ghDismiss').onclick=cancel;
     if(profile){
@@ -139,12 +191,14 @@
       if(device) for(const choice of ['usePat','useDevice']) $('#'+choice).onclick=()=>{
         abort();invoke('cancel').catch(()=>{});const pat=choice==='usePat';
         $('#ghDevice').hidden=pat;$('#ghPat').hidden=!pat;$('#ghCode').hidden=true;
-        $('#ghToken').value='';$('#ghConnect').textContent=pat?'连接账号':'获取设备码';$('#ghConnect').disabled=false;status('');
+        $('#ghCode b').textContent='';$('#ghKeep').disabled=false;$('#ghClient').disabled=false;
+        $('#ghToken').value='';$('#ghConnect').hidden=false;$('#ghConnect').textContent=pat?'连接账号':'一键登录 GitHub';$('#ghConnect').disabled=false;status('');
       };
       $('#ghConnect').onclick=()=>login($('#ghPat').hidden);
+      if(device&&quick===true){$('#ghKeep').checked=!!save;login(true);}
     }
   }
-  function cancel(){ if(!profile&&native())invoke('cancel').catch(()=>{}); dismiss(); modal.replaceChildren(); }
+  function cancel(){ if(!profile&&native())invoke('cancel').catch(()=>{}); dismiss(); }
   modal.onclick=e=>{e.stopPropagation();if(e.target===modal)cancel();};
   modal.oncancel=e=>{e.preventDefault();cancel();};
   async function clear(){ abort();session='';if(native())await invoke('logout');setProfile(null); }

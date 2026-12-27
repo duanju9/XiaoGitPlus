@@ -140,6 +140,12 @@ http
           reasoning: !!j.choices[0].message.reasoning_content,
         });
       }
+      if (p === "/trending") {
+        if (req.method !== "GET") return send({}, 405);
+        if (s.getAll('since').length > 1 || (s.has('since') && !['daily','weekly','monthly'].includes(s.get('since'))))
+          return send({error:'GitHub 热榜周期无效'}, 400);
+        return send(await github(p, s));
+      }
       if (p === "/search" || p === "/images") return send(await github(p, s));
       send({}, 404);
     } catch (e) {

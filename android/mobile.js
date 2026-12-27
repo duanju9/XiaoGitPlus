@@ -10,6 +10,7 @@ window.xgitReply = (id, status, encoded) => {
   requests.delete(id);
   clearTimeout(pending.timer);
   if (status !== 200) {
+    if (pending.action === 'trending') return pending.reject(Error(status===408 ? 'GitHub 热榜请求超时，请稍后刷新' : 'GitHub 热榜暂时不可用，请稍后刷新'));
     const errors = {401:"密钥无效或已过期", 402:"模型余额不足", 403:"无权使用该模型", 404:"请检查 API 地址和模型名称", 429:"请求过多或额度不足"};
     return pending.reject(Error(errors[status] || (status ? `接口返回 ${status}，请检查配置` : "连接失败，请检查网络与服务地址")));
   }
@@ -19,12 +20,13 @@ window.xgitReply = (id, status, encoded) => {
 function call(action, base, body) {
   return new Promise((resolve,reject) => {
     const id = ++sequence;
-    const timer = setTimeout(() => { requests.delete(id); reject(Error("请求超时，请重试")); }, action === "translate" ? 22000 : 80000);
-    requests.set(id, { resolve, reject, timer });
+    const timer = setTimeout(() => { requests.delete(id); reject(Error("请求超时，请重试")); }, action === "directory" || action === 'trending' ? 11500 : action === "translate" ? 22000 : 80000);
+    requests.set(id, { resolve, reject, timer, action });
     if (action === "github") bridge.github(id, base, body);
     else bridge.request(id, action, base, body);
   });
 }
+const readTrendNative = period => call('trending',period,'').then(r=>r.text());
 window.xgitMobile = Object.freeze({
   has: base => bridge.has(base),
   saved: () => bridge.saved(),
@@ -34,6 +36,8 @@ window.xgitMobile = Object.freeze({
     if (error) throw Error(error);
   },
   chat: (base, body) => call("chat", base, body),
+  directory: (repo,path,ref) => call('directory',repo,JSON.stringify({path,ref})).then(r=>r.json()),
+  trending: (period='daily') => github('/trending',new URLSearchParams({since:period}),readTrendNative),
   github: (action, params = {}) => call("github", action, JSON.stringify(params)).then(r=>r.json()),
   translate: texts => call("translate", "", JSON.stringify({texts})).then(r=>r.json()),
 });
@@ -41,7 +45,7 @@ window.xiaogitStandalone = async url => {
   if (url === "/data.json") return (await fetch(url)).json();
   if (url === "/status") return { ready: false };
   const {pathname, searchParams} = new URL(url, location.origin);
-  return github(pathname, searchParams);
+  return github(pathname, searchParams, readTrendNative);
 };
 if (!AbortSignal.timeout) AbortSignal.timeout = ms => {
   const controller = new AbortController();

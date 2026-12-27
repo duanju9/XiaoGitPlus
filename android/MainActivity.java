@@ -1,14 +1,22 @@
 package local.xiaogit.reader;
 
 import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipDescription;
+import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.PersistableBundle;
+import android.os.SystemClock;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
 import android.webkit.*;
+import android.widget.FrameLayout;
 import android.widget.Toast;
 import java.io.*;
 import java.net.*;
@@ -16,6 +24,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 import javax.crypto.*;
 import javax.crypto.spec.GCMParameterSpec;
 
@@ -25,10 +34,15 @@ public final class MainActivity extends Activity {
     private static final String LOOPBACK = "http://127.0.0.1:5178";
     private static final String ALIAS = "xiaogit.model.v1";
     private final ExecutorService network = Executors.newFixedThreadPool(3);
+    private final Handler deadlines = new Handler(Looper.getMainLooper());
+    private FrameLayout root;
+    private GitHubPages preview;
     private WebView web;
     private SharedPreferences prefs;
     private final Bridge bridge = new Bridge();
     private GitHubSession github;
+    private String clipMarker;
+    private int clipTicket;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -49,9 +63,13 @@ public final class MainActivity extends Activity {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
                 Uri url = req.getUrl();
                 if (HOME.equals(url.toString())) return false;
-                if (req.isForMainFrame() && "https".equals(url.getScheme()) && req.hasGesture()) {
-                    try { startActivity(new Intent(Intent.ACTION_VIEW, url).addCategory(Intent.CATEGORY_BROWSABLE)); }
-                    catch (android.content.ActivityNotFoundException e) { Toast.makeText(MainActivity.this,"未找到浏览器",Toast.LENGTH_SHORT).show(); }
+                if (preview == null && req.isForMainFrame() && "https".equals(url.getScheme()) &&
+                        req.hasGesture() && !req.isRedirect() && "GET".equals(req.getMethod())) {
+                    if (GitHubPages.readable(url.toString())) {
+                        preview = new GitHubPages(MainActivity.this, root, MainActivity.this::closePreview, MainActivity.this::external);
+                        web.setVisibility(WebView.INVISIBLE);
+                        preview.open(url);
+                    } else external(url);
                 }
                 return true;
             }
@@ -74,17 +92,85 @@ public final class MainActivity extends Activity {
             }
         });
         web.addJavascriptInterface(bridge,"XGitBridge");
-        setContentView(web);
+        root = new FrameLayout(this);
+        root.addView(web, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
+        setContentView(root);
         web.loadUrl(HOME);
     }
 
+    private void external(Uri url) {
+        if (!"https".equals(url.getScheme()) || url.getHost() == null || url.getUserInfo() != null) return;
+        try { startActivity(new Intent(Intent.ACTION_VIEW, url).addCategory(Intent.CATEGORY_BROWSABLE)); }
+        catch (android.content.ActivityNotFoundException | SecurityException e) {
+            Toast.makeText(this,"未找到浏览器",Toast.LENGTH_SHORT).show();
+        }
+    }
+    // The JS caller can only copy a short GitHub-issued user code and launch a fixed HTTPS page.
+    // Never copy device_code, a bearer token, or arbitrary data from the page.
+    private void activation(int id, String params) {
+        if (isFinishing() || isDestroyed()) return;
+        try {
+            org.json.JSONObject options=new org.json.JSONObject(params);
+            int ticket=options.getInt("ticket");
+            String code=github.activationCode(ticket);
+            if (code.isEmpty()) {reply(id,200,b64(utf("{\"status\":409}")));return;}
+            boolean copied=false, opened=false;
+            boolean foreground=preview==null && HOME.equals(web.getUrl()) && hasWindowFocus();
+            if (foreground && options.optBoolean("copy",true)) try {
+                ClipData clip=ClipData.newPlainText("GitHub 登录码",code.replace("-",""));
+                PersistableBundle extras=new PersistableBundle();
+                String marker=UUID.randomUUID().toString();
+                extras.putBoolean("android.content.extra.IS_SENSITIVE",true);
+                extras.putString("local.xiaogit.activation",marker);
+                clip.getDescription().setExtras(extras);
+                getSystemService(ClipboardManager.class).setPrimaryClip(clip);
+                clipMarker=marker; clipTicket=ticket; copied=true;
+            } catch (RuntimeException unavailable) { /* manual code stays visible */ }
+            if (foreground && options.optBoolean("open") && (copied || !options.optBoolean("copy",true))) try {
+                startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/login/device"))
+                    .addCategory(Intent.CATEGORY_BROWSABLE));
+                opened=true;
+            } catch (android.content.ActivityNotFoundException | SecurityException unavailable) { /* show fallback */ }
+            reply(id,200,b64(utf("{\"status\":200,\"data\":{\"copied\":"+copied+",\"opened\":"+opened+"}}")));
+        } catch (Exception invalid) {reply(id,200,b64(utf("{\"status\":400}")));}
+    }
+    private void forgetFinishedCode() {
+        if (clipMarker==null || !hasWindowFocus() || !github.activationCode(clipTicket).isEmpty()) return;
+        try {
+            ClipboardManager cb=getSystemService(ClipboardManager.class);
+            ClipDescription meta=cb.getPrimaryClipDescription();
+            // Check the marker only. Never read or overwrite the user's next clipboard item.
+            if(meta!=null && meta.getExtras()!=null && clipMarker.equals(meta.getExtras().getString("local.xiaogit.activation"))) {
+                if(android.os.Build.VERSION.SDK_INT>=28) cb.clearPrimaryClip();
+                else cb.setPrimaryClip(ClipData.newPlainText("",""));
+            }
+        } catch(RuntimeException ignored) {} finally {clipMarker=null;}
+    }
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused && web!=null && HOME.equals(web.getUrl()) && preview==null) {
+            forgetFinishedCode();
+            web.evaluateJavascript("window.dispatchEvent(new Event('xgit-foreground'))",null);
+        }
+    }
+    private void closePreview() {
+        if (preview == null) return;
+        preview.destroy();
+        preview = null;
+        web.setVisibility(WebView.VISIBLE);
+        web.requestFocus();
+    }
     @Override public void onBackPressed() {
+        if (preview != null) { preview.back(); return; }
         web.evaluateJavascript("window.xgitBack && window.xgitBack()", answer -> {
             if (!"true".equals(answer)) finish();
         });
     }
     @Override protected void onDestroy() {
+        deadlines.removeCallbacksAndMessages(null);
         network.shutdownNow();
+        if (preview != null) preview.destroy();
+        root.removeView(web);
         web.removeJavascriptInterface("XGitBridge");
         web.destroy();
         super.onDestroy();
@@ -111,8 +197,10 @@ public final class MainActivity extends Activity {
 
     public final class Bridge {
         @JavascriptInterface public void github(int id, String action, String params) {
+            if ("activate".equals(action)) { runOnUiThread(()->activation(id,params)); return; }
             network.execute(() -> {
                 String result = github.handle(action, params);
+                if (!"api".equals(action)) runOnUiThread(MainActivity.this::forgetFinishedCode);
                 reply(id, 200, b64(utf(result)));
             });
         }
@@ -152,6 +240,10 @@ public final class MainActivity extends Activity {
             } catch (Exception e) { return "加密保存失败，请关闭保存选项重试"; }
         }
         @JavascriptInterface public synchronized void request(int id, String action, String base, String body) {
+            if ("directory".equals(action) || "trending".equals(action)) {
+                publicPage(id, base, body, "trending".equals(action));
+                return;
+            }
             boolean local = "translate".equals(action);
             if ((!local && (!"chat".equals(action) || !validBase(base) || !has(base))) || body.length() > (local ? 10000 : 120000)) {
                 reply(id, 403, ""); return;
@@ -160,6 +252,32 @@ public final class MainActivity extends Activity {
             final String secret = local ? "" : token;
             network.execute(() -> post(id, url, secret, body, local));
         }
+    }
+
+    private void publicPage(int id, String key, String body, boolean trending) {
+        final String url;
+        try { url = trending ? GitHubPages.trendingUrl(key) : GitHubPages.directoryUrl(key, body); }
+        catch (Exception invalid) { reply(id, 400, ""); return; }
+        // Include DNS, the shared executor queue and response extraction in the deadline.
+        final long end = SystemClock.elapsedRealtime() + 7500;
+        AtomicBoolean done = new AtomicBoolean();
+        Runnable timeout = () -> { if (done.compareAndSet(false, true)) reply(id, 408, ""); };
+        deadlines.postDelayed(timeout, 7500);
+        network.execute(() -> {
+            if (done.get()) return;
+            int status = 502;
+            String encoded = "";
+            try {
+                encoded = b64(utf(trending ? GitHubPages.trendingRows(url, end) : GitHubPages.directoryItems(url, end)));
+                status = 200;
+            } catch (SocketTimeoutException e) { status = 408; }
+            catch (Exception unavailable) { /* fall back to the caller's other sources */ }
+            if (done.compareAndSet(false, true)) {
+                deadlines.removeCallbacks(timeout);
+                if (SystemClock.elapsedRealtime() >= end) reply(id, 408, "");
+                else reply(id, status, encoded);
+            }
+        });
     }
 
     private void post(int id, String url, String secret, String body, boolean local) {

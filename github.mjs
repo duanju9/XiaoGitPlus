@@ -12,7 +12,82 @@ async function get(url) {
   return value;
 }
 
-export async function github(p, s) {
+// The same parser runs on Node and in the bundled WebView. Never attach remote
+// markup to a DOM, including a detached one (images could trigger requests).
+function trendText(fragment) {
+  const entities = {amp:'&', lt:'<', gt:'>', quot:'"', apos:"'", nbsp:' '};
+  return (fragment || '').replace(/<[^>]*>/g, '')
+    .replace(/&(amp|lt|gt|quot|apos|nbsp|#\d{1,7}|#x[\da-f]{1,6});/gi, (_, code) => {
+      if (code[0] !== '#') return entities[code.toLowerCase()];
+      const n = code[1].toLowerCase()==='x' ? parseInt(code.slice(2),16) : Number(code.slice(1));
+      return n>0 && n<=0x10ffff && !(n>=0xd800 && n<=0xdfff) ? String.fromCodePoint(n) : '\ufffd';
+    }).replace(/\s+/g,' ').trim();
+}
+
+function trendItems(html, period) {
+  const items=[], seen=new Set();
+  const change = {daily:'today',weekly:'this week',monthly:'this month'}[period];
+  const invalid = () => Error('GitHub 热榜格式发生变化，请稍后刷新');
+  for (const m of html.matchAll(/<article\b([^>]*)>([\s\S]*?)<\/article\s*>/gi)) {
+    if (!/\sclass\s*=\s*["'][^"']*\bBox-row\b/.test(m[1])) continue;
+    const row=m[2];
+    const heading=row.match(/<h2\b[^>]*>([\s\S]*?)<\/h2>/i)?.[1];
+    const id=heading?.match(/<a\b[^>]*\shref\s*=\s*["']\/([\w-]{1,39}\/[\w.-]{1,100})["']/i)?.[1];
+    // Never silently shift all following ranks if GitHub changes a row's markup.
+    if (!id || /\/\.{1,2}$/.test(id) || seen.has(id.toLowerCase()) || items.length>=100) throw invalid();
+    seen.add(id.toLowerCase());
+    const desc=trendText(row.match(/<p\b[^>]*>([\s\S]*?)<\/p>/i)?.[1]);
+    const lang=trendText(row.match(/<span\b[^>]*\sitemprop\s*=\s*["']programmingLanguage["'][^>]*>([\s\S]*?)<\/span>/i)?.[1]);
+    let stars=null, gain=null;
+    for(const a of row.matchAll(/<a\b[^>]*\shref\s*=\s*["']\/([\w.-]+\/[\w.-]+)\/stargazers["'][^>]*>([\s\S]*?)<\/a>/gi)) {
+      if (a[1]!==id) continue;
+      const count=trendText(a[2]).replace(/,/g,'');
+      if (/^\d{1,12}$/.test(count)) stars=Number(count);
+      break;
+    }
+    if (stars===null) throw invalid();
+    for (const block of row.matchAll(/<span\b[^>]*>([\s\S]*?)<\/span>/gi)) {
+      const match=trendText(block[1]).match(/^([\d,]+) stars? (today|this week|this month)$/i);
+      if (match && match[2].toLowerCase()===change && /^\d{1,12}$/.test(match[1].replace(/,/g,''))) {
+        gain=Number(match[1].replace(/,/g,''));
+        break;
+      }
+    }
+    items.push({id,desc,lang,stars,gain,imgs:[],topics:[],branch:'HEAD',title:id.split('/')[1]});
+  }
+  if (!items.length) throw invalid();
+  return items;
+}
+
+async function fetchTrendPage(period) {
+  const response=await fetch('https://github.com/trending?since='+period, {
+    method:'GET', credentials:'omit', redirect:'error', referrerPolicy:'no-referrer',
+    headers:{Accept:'text/html','Accept-Language':'en'}, signal:AbortSignal.timeout(10000),
+  });
+  const limit=3*1024*1024;
+  if (response.status!==200 || !/^text\/html\b/i.test(response.headers.get('content-type')||'') ||
+      Number(response.headers.get('content-length'))>limit || !response.body) {
+    await response.body?.cancel();
+    throw Error('GitHub 热榜暂不可用（'+response.status+'）');
+  }
+  const reader=response.body.getReader(), decoder=new TextDecoder();
+  let size=0, html='';
+  for (;;) {
+    const {done,value}=await reader.read();
+    if (done) return html+decoder.decode();
+    size+=value.byteLength;
+    if (size>limit) {await reader.cancel();throw Error('GitHub 热榜页面过大');}
+    html+=decoder.decode(value,{stream:true});
+  }
+}
+
+export async function github(p, s, readTrend=fetchTrendPage) {
+  if (p === '/trending') {
+    const since=s.getAll('since');
+    const period=since.length?since[0]:'daily';
+    if (since.length>1 || !['daily','weekly','monthly'].includes(period)) throw Error('GitHub 热榜周期无效');
+    return trendItems(await readTrend(period),period);
+  }
   if (p === "/search") {
     let q = s.get("q")?.trim().slice(0, 160) || "stars:>2000";
     let j = await get(
