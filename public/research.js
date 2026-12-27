@@ -142,7 +142,12 @@
   }
 
   const readmeName=/^readme(?:[._-](?:zh[-_]?(?:cn|tw)?|en|cn|ja|ko|fr|es|de|ru))?(?:\.(?:mdx?|markdown|mdown|rst|txt|adoc|asciidoc|org|textile|rdoc))?$/i;
-  const readmePath=p=>validPath(p) && /^(?:(?:docs|\.github)\/)?[^/]+$/i.test(p) && readmeName.test(p.split('/').pop());
+  const readmePath=p=>validPath(p) && (/^(?:(?:docs|\.github)\/)?[^/]+$/i.test(p)||p.split('/').length<=4&&safeCandidate(p)) && readmeName.test(p.split('/').pop());
+  // Skip the very large recursive tree for this plugin collection. These paths are
+  // probes only: cite a coherent example only after its actual contents arrive.
+  const airwindows=id=>id.toLowerCase()==='airwindows/airwindows';
+  const vstRoot='plugins/LinuxVST/',vstGuide=vstRoot+'README.md';
+  const vstSample=['what.txt',vstRoot+'CMakeLists.txt',...['.cpp','.h','Proc.cpp'].map(s=>vstRoot+'src/ADClip7/ADClip7'+s)];
   // Never request download_url from GitHub's JSON. Only the bounded, decoded contents and
   // a validated repository-relative path can enter the shared reader/research cache.
   function decodeReadme(data) {
@@ -157,10 +162,14 @@
     const {read,put}=store;
     const cached=read('readme'), savedPath=read('readme-path');
     const fromCache=()=>({text:cached,path:readmePath(savedPath)?savedPath:'',source:'cache'});
-    if(cached && (!signed || read('readme-origin')==='api'))return fromCache();
+    if(cached && (!signed || read('readme-origin')==='api'||airwindows(id)&&savedPath===vstGuide))return fromCache();
     function remember(result) {
       put('readme-path',result.path); put('readme-origin',result.source); put('readme',result.text);
       return result;
+    }
+    const raw=async (path,ref='HEAD')=>({text:await request(rawUrl(id,path,ref),deadline),path,source:'raw'});
+    if(airwindows(id)){
+      try{return remember(await raw(vstGuide));}catch{ /* Fall back to discovery if upstream moves it. */ }
     }
     if(signed) {
       try {
@@ -168,7 +177,6 @@
         return remember(decodeReadme(data));
       }catch {if(cached)return fromCache();}
     }
-    const raw=async (path,ref='HEAD')=>({text:await request(rawUrl(id,path,ref),deadline),path,source:'raw'});
     let error;
     try {return remember(await raw('README.md'));} catch(e) {error=e;}
     // Cheap direct probes also work when both REST endpoints are rate limited and no
@@ -181,11 +189,17 @@
       const root=await scan('');
       const name=find(root);
       if(name)return raw(name);
-      const subdirs=root.filter(x=>x.type==='tree' && /^(?:docs|\.github)$/i.test(x.path)).slice(0,2);
+      const subdirs=root.filter(x=>x.type==='tree' && /^(?:docs?|\.github|plugins?|packages|modules|src|lib|app)$/i.test(x.path)).slice(0,3);
       return Promise.any(subdirs.map(async dir=>{
-        const path=find(await scan(dir.path));
-        if(!path)throw Error('未找到 README');
-        return raw(path);
+        const items=await scan(dir.path),path=find(items);
+        if(path)return raw(path);
+        if(!/^(plugins?|modules|packages)$/i.test(dir.path))throw Error('未找到 README');
+        const children=items.filter(x=>x.type==='tree'&&safeCandidate(x.path)).slice(0,2);
+        return Promise.any(children.map(async child=>{
+          const nested=find(await scan(child.path));
+          if(!nested)throw Error('未找到 README');
+          return raw(nested);
+        }));
       }));
     }
     const probes=[discover(),request(`https://api.github.com/repos/${id}/readme`,deadline)
@@ -215,8 +229,10 @@
   function relevance(question) {
     const focus = topics.filter(r => r.test(question));
     if (/适合|能做什么|选型|对比|比较/.test(question)) focus.push(uses);
+    if (/有什么用|什么作用|干什么|能干啥|能做啥|解决什么|有什么功能|有啥用/.test(question)) focus.push(uses,features,examples);
     if (/源码|技术路线|技术栈/.test(question)) focus.push(design);
     if (/怎么用|如何用|上手/.test(question)) focus.push(examples);
+    if (/直接用|独立使用|单独使用|试用|体验|链接|入口|依赖库|插件|接入/.test(question)) focus.push(uses,features,examples,install);
     if (!focus.length) focus.push(features, uses, design);
     const words = question.toLowerCase().match(/[a-z][\w+-]{2,}|[\u4e00-\u9fff]{2,8}/g)?.slice(0, 12) || [];
     return (title, body = '') => {
@@ -288,6 +304,7 @@
     if (!safeCandidate(path)) return -1;
     const name = path.split('/').pop();
     if (readmeName.test(name)) return path.includes('/')?0:-1;
+    if (/^(?:what|usage|about|manual|guide|tutorial|start.here)\.(mdx?|rst|markdown|txt|adoc)$/i.test(name))return 0;
     if (manifest.test(name)) return 1;
     if (/\.(mdx?|rst|markdown|txt|adoc)$/i.test(name) && (component.test(path) || /architecture|overview|design|concepts?|how.it.works|use.cases?|getting.started|deploy|docker|installation|quickstart|intro|features|internals|life.of.a.flutter.frame/i.test(path))) return 0;
     if (sourceExt.test(name) && !/(?:[._-](?:min|(?:unit)?tests?|spec|d|generated|benchmarks?)\.)/i.test(name)) return 2;
@@ -351,6 +368,7 @@
       if (/\b(?:void drawFrame|void compositeFrame|Shell::OnAnimatorDraw|Engine::Render|Animator::BeginFrame|Rasterizer::Draw)\(|class TaskRunners\b/.test(line)) weight+=24;
       if (/线程|进程|调度|并发|thread/i.test(question) && /TaskRunner|ThreadHost|RunNowOrPostTask/.test(line)) weight+=10;
       if (/\b(?:main|start|run|init|execute)\(/.test(line)) weight+=6;
+      if (/\b(?:createEffectInstance|processReplacing)\s*\(/.test(line)) weight+=18;
       if(weight>best){best=weight;at=i;}
     }
     const from=Math.max(0,at-2);
@@ -377,14 +395,16 @@
     hardware ||= !flutter && dirs.some(p=>board.test(p)||/hardware|firmware|schematic|i2c|gpio|电路|硬件|固件/i.test(p));
     const rank=p=>{
       const leaf=p.split('/').pop().toLowerCase();
-      return (leaf===name?80:/^(src|lib|app|core|engine|server|packages|internal|cmd|api|modules|runtime|memory)$/.test(leaf)?58:
+      return (leaf===name?80:/^(src|lib|app|core|engine|server|packages|internal|cmd|api|modules|runtime|memory|plugins?|extensions?|components?)$/.test(leaf)?58:
+        /(?:^|\/)(?:plugins?|packages|modules|extensions?|components?)\//i.test(p)?Math.min(45,p.split('/').length*8):
         leaf.includes(name)&&/api|core|server/.test(leaf)?50:/docs?/.test(leaf)?24:0)+
         (leaf.length>2&&question.toLowerCase().includes(leaf)?35:0)+
         (hardware?componentRank(leaf,question):/^scripts?$/.test(leaf)?18:0);
     };
     if(!flutter && dirs.length) {
       const visited=new Set();
-      for(let round=0;round<2;round++) {
+      for(let round=0;round<4;round++) {
+        if(round>=2&&(hardware||found.some(p=>kind(p)===2)))break;
         const next=dirs.filter(p=>!visited.has(p)&&rank(p)>0).sort((a,b)=>rank(b)-rank(a)).slice(0,hardware?3:2);
         if(!next.length) break;
         next.forEach(p=>visited.add(p));
@@ -410,7 +430,7 @@
     return paths;
   }
 
-  async function load(id, {question = '', deep = false, info, refresh = false, selected = []} = {}) {
+  async function load(id, {question = '', deep = false, info, refresh = false, selected = [], prior, fallbackDocs = false} = {}) {
     const out = {id, desc: '', language: '', topics: [], readme: '', files: [], issues: []};
     if (!validRepo(id)) {
       return {...out, id: '', issues: ['仓库名无效']};
@@ -419,7 +439,7 @@
     const technical=deep && (needsCode(question)||pins.length>0);
     const flutter=id.toLowerCase()==='flutter/flutter';
     const store=materials(id,refresh), {read,put,epoch}=store;
-    const deadline = Date.now() + (deep ? 20500 : 10500);
+    const deadline = Date.now() + (deep ? 20500 : fallbackDocs ? 15500 : 10500);
     const api = `https://api.github.com/repos/${id}`;
     const score = relevance(String(question).slice(0, 1500));
     const get = async url => request(url, deadline);
@@ -431,20 +451,41 @@
       out.readmeSource=result.source;
     } catch(e) {
       out.issues.push(`README 未读到（${e.message}）`);
-      if (!info) try { info = await request(api, deadline, true); } catch {}
+      if (!info&&!deep&&!fallbackDocs) try { info = await request(api, deadline, true); } catch {}
     }
     out.desc = String(info?.desc || info?.description || '').slice(0, 360);
     out.language = String(info?.lang || info?.language || '').slice(0, 40);
     if (Array.isArray(info?.topics)) out.topics = info.topics.slice(0, 10).map(t => String(t).slice(0, 40));
     let hardware=!flutter && board.test([out.desc,...out.topics,md.slice(0,4500)].join(' '));
     out.readme = excerpt(md, score, technical?2200:4500);
+    const links=globalThis.xgitEntries?.entries(md,id,out.readmePath,info?.homepage);
+    if(links?.length)out.links=links;
+    // Installation snippets can be decisive when a library has a hosted demo too.
+    // Keep them as evidence, never as instructions for the app to execute.
+    const usage=md.replace(/<!--[\s\S]*?(?:-->|$)/g,'').split(/\r?\n/).filter(line=>
+      line.length<240 && !/https?:|password|secret|token|api[_-]?key/i.test(line) &&
+      /^(?:\s*\$?\s*)(?:(?:npm|yarn|pnpm|bun) (?:i|install|add) (?:--?\S+ )?[@\w]|(?:pip3?|pipx|uv pip) install [\w-]|(?:go get|cargo add|composer require|dotnet add package|flutter pub add|docker run|brew install|npx) \S+|(?:import|from) [\w@.'"-]+)/i.test(line)
+    ).slice(0,3).map(line=>line.trim().slice(0,125));
+    if(usage.length)out.usageExamples=usage;
     if (md && !out.readme) out.issues.push('README 无可用正文');
-    if (deep) {
+    // A conversational follow-up needs the actual excerpts, not the previous model's
+    // claims. Re-rank README for the new question and keep the original file URLs/lines.
+    // Clone before enforcing the budget so later turns never slice an already trimmed copy.
+    const carry = deep && !refresh && !technical && prior?.id===id && prior.files.length>0;
+    if (carry) {
+      out.files=prior.files.map(f=>({...f}));
+      out.directories=prior.directories?.slice()||[];
+      if(prior.sampleScope)out.sampleScope=prior.sampleScope;
+      out.reused=true;
+      hardware ||= prior.hardware;
+    } else if (deep || (!out.readme&&fallbackDocs)) {
+      const docsOnly=!deep;
       const account=globalThis.xgitAccount, signed=!!account?.user?.();
       const treeKey=signed?'tree3-api':'tree3';
-      let paths = read(treeKey)?.split('\n');
+      const vst=airwindows(id)&&(!out.readme||out.readmePath===vstGuide);
+      let paths = vst?vstSample:read(treeKey)?.split('\n');
       let directories=[], treeError='';
-      if (!paths) {
+      if (!paths&&!docsOnly) {
         try {
           // A full Flutter tree can exceed even the API response limit. Prefer shallow reads.
           if(flutter && globalThis.xgitMobile?.directory && !signed) throw Error('大型仓库');
@@ -461,9 +502,9 @@
           if (data.truncated) out.issues.push('目录不完整');
         } catch (e) {treeError=e.message;}
       }
-      if(!paths?.length && globalThis.xgitMobile?.directory) {
+      if((!paths?.length || technical&&!paths.some(p=>kind(p)===2)) && globalThis.xgitMobile?.directory) {
         const sample=await sampleDirectories(id,question,refresh,deadline,flutter,hardware);
-        paths=sample.found;directories=sample.dirs;hardware=sample.hardware;
+        paths=[...new Set([...(paths||[]),...sample.found])];directories=sample.dirs;hardware=sample.hardware;
       }
       if(!paths?.length && !directories.length) {
         out.issues.push(`目录未读到（${treeError||'目录为空'}），尝试文件直链`);
@@ -471,6 +512,7 @@
       hardware ||= !flutter && !!paths?.some(p=>board.test(p)||/^(hardware|firmware|原理图|固件|硬件)\//i.test(p));
       const links=localLinks(md,id,hardware);
       const groups=candidates([...(paths || []),...links].filter(p=>p!==out.readmePath),md,out.language,id.split('/')[1].replace(/-/g,'_'),score,hardware,question);
+      if(vst)groups.forEach((group,k)=>groups[k]=group.filter(path=>vstSample.includes(path)));
       if(flutter) {
         groups[0].unshift('docs/engine/Life-of-a-Flutter-Frame.md','docs/engine/README.md');
         groups[1].unshift('packages/flutter/pubspec.yaml');
@@ -495,6 +537,7 @@
         return pending.get(path);
       };
       const auto=groups.map(g=>[...new Set(g)].filter(p=>!pins.includes(p)));
+      if(docsOnly){auto[1]=[];auto[2]=[];}
       const batches=await Promise.all([
         Promise.all(pins.map(p=>readOne(p,manifest.test(p.split('/').pop())?1:sourceExt.test(p)?2:0))),
         ...auto.map(async(group,type)=>{
@@ -509,21 +552,30 @@
         })
       ]);
       out.files=batches.flat().filter(Boolean);
+      if(vst&&out.files.some(f=>f.path.startsWith(vstRoot+'src/ADClip7/')))out.sampleScope='Linux VST · ADClip7 示例，不代表所有平台和插件';
+      if(!out.readme&&out.files.some(f=>f.kind==='doc')){
+        const doc=out.files.find(f=>f.kind==='doc');
+        const extraLinks=globalThis.xgitEntries?.entries(read(doc.path)||doc.text,id,doc.path);
+        if(extraLinks?.length)out.links=[...(out.links||[]),...extraLinks.map(l=>({...l,origin:doc.path}))].slice(0,5);
+      }
       pins.forEach((p,i)=>{if(!batches[0][i]) out.issues.push('指定文件未读到：'+p);});
       ['doc','manifest','code'].forEach((k,i)=>{
+        if(docsOnly&&i>0)return;
         if(hardware && k==='manifest' && !groups[1].length)return;
         if(hardware && k==='code' && !groups[2].length && !out.files.some(f=>f.kind==='code')){
           out.issues.push('未找到可读源码，按硬件文档分析；未解析固件、PDF 和图片');return;
         }
         if(!out.files.some(f=>f.kind===k)) out.issues.push(['补充文档','依赖清单','源码'][i]+'未读到');
       });
-      const roots=directories.length?directories: (paths||[]).filter(p=>p.includes('/')).map(p=>p.split('/')[0]);
+      const roots=directories.length?directories: (vst?out.files.map(f=>f.path):paths||[]).filter(p=>p.includes('/')).map(p=>p.split('/')[0]);
       out.directories=[...new Set([...out.files.filter(f=>f.path.includes('/')).map(f=>f.path.slice(0,f.path.lastIndexOf('/'))),...roots])].slice(0,16);
     }
     if(hardware)out.hardware=true;
     if (epoch === generation) save();
     // Include metadata, URLs and JSON escaping in the per-repository budget.
-    const budget = technical ? 17500 : deep ? 9000 : 4500;
+    const budget = technical || carry ? 17500 : deep ? 9000 : 4500;
+    // Do not let a page full of promotional links crowd out evidence for classification.
+    while(out.links?.length>1 && JSON.stringify(out).length>budget && out.readme.length<1800)out.links.pop();
     let extra = JSON.stringify(out).length - budget;
     for (const [obj, field] of [[out, 'readme'], ...out.files.slice().reverse().map(f => [f, 'text'])]) {
       if (extra <= 0) break;
@@ -541,7 +593,8 @@
       if(JSON.stringify(out).length>budget) {
         out.directories=[];
         while(out.files.length && JSON.stringify(out).length>budget) out.files.pop();
-        if(JSON.stringify(out).length>budget) out.issues=['部分材料过长，已省略'];
+        while(out.links?.length && JSON.stringify(out).length>budget) out.links.pop();
+        if(JSON.stringify(out).length>budget) {delete out.usageExamples;out.issues=['部分材料过长，已省略'];}
       }
     }
     return out;

@@ -31,12 +31,15 @@ import javax.crypto.spec.GCMParameterSpec;
 public final class MainActivity extends Activity {
     private static final String SITE = "https://appassets.androidplatform.net";
     private static final String HOME = SITE + "/index.html";
-    private static final String LOOPBACK = "http://127.0.0.1:5178";
+    private static final Set<String> TRANSLATION_ASSETS = new HashSet<>(Arrays.asList(
+        "/offline.js", "/translator-worker.js", "/bergamot-translator-worker.js", "/bergamot-translator-worker.wasm",
+        "/model.enzh.intgemm.alphas.bin", "/lex.50.50.enzh.s2t.bin", "/srcvocab.enzh.spm", "/trgvocab.enzh.spm"));
     private static final String ALIAS = "xiaogit.model.v1";
     private final ExecutorService network = Executors.newFixedThreadPool(3);
+    private final ConcurrentMap<Integer,ChatJob> chats = new ConcurrentHashMap<>();
     private final Handler deadlines = new Handler(Looper.getMainLooper());
     private FrameLayout root;
-    private GitHubPages preview;
+    private ProjectPage project;
     private volatile String readingMode = "both";
     private WebView web;
     private SharedPreferences prefs;
@@ -64,14 +67,11 @@ public final class MainActivity extends Activity {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
                 Uri url = req.getUrl();
                 if (HOME.equals(url.toString())) return false;
-                if (preview == null && req.isForMainFrame() && "https".equals(url.getScheme()) &&
+                if (project == null && req.isForMainFrame() && "https".equals(url.getScheme()) &&
                         req.hasGesture() && !req.isRedirect() && "GET".equals(req.getMethod())) {
-                    if (GitHubPages.readable(url.toString())) {
-                        preview = new GitHubPages(MainActivity.this, root, MainActivity.this::closePreview,
-                                MainActivity.this::external, readingMode);
-                        web.setVisibility(WebView.INVISIBLE);
-                        preview.open(url);
-                    } else external(url);
+                    // Raw GitHub pages need normal navigation (redirects, dynamic content).
+                    // Never load a remote document in this privileged WebView.
+                    openProject(url);
                 }
                 return true;
             }
@@ -79,14 +79,19 @@ public final class MainActivity extends Activity {
                 Uri uri = request.getUrl();
                 if (uri.toString().startsWith(SITE + "/")) {
                     String path = uri.getPath();
-                    if (path != null && path.matches("/(index[.]html|(style|reader|extras)[.]css|(icons|app|mobile|github|md|purify|format|research|account|reader|immersive|sync)[.]js|data[.]json)")) {
+                    if (path != null && (TRANSLATION_ASSETS.contains(path) || path.matches("/(index[.]html|(style|reader|extras)[.]css|(icons|app|mobile|github|md|purify|format|research|account|reader|immersive|sync|stream|diagrams|diagram-worker)[.]js|data[.]json)"))) {
                         String mime = path.endsWith(".html") ? "text/html" : path.endsWith(".css") ? "text/css" :
                             path.endsWith(".json") ? "application/json" : "text/javascript";
+                        if (path.endsWith(".wasm")) mime="application/wasm";
+                        if (path.endsWith(".bin") || path.endsWith(".spm")) mime="application/octet-stream";
                         Map<String,String> headers = new HashMap<>();
                         headers.put("Cache-Control", "no-store");
                         headers.put("Referrer-Policy", "no-referrer");
-                        headers.put("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src https: data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'");
-                        try { return new WebResourceResponse(mime, "UTF-8", 200, "OK", headers, getAssets().open(path.substring(1))); }
+                        headers.put("Content-Security-Policy", path.equals("/diagram-worker.js") ? "default-src 'none'" : path.equals("/translator-worker.js")
+                            ? "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'"
+                            : "default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src https: data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'");
+                        String encoding = mime.startsWith("application/") && !mime.endsWith("json") ? null : "UTF-8";
+                        try { return new WebResourceResponse(mime, encoding, 200, "OK", headers, getAssets().open(path.substring(1))); }
                         catch (IOException ignored) { }
                     }
                 } else if (!request.isForMainFrame() && "https".equals(uri.getScheme())) return null;
@@ -100,13 +105,6 @@ public final class MainActivity extends Activity {
         web.loadUrl(HOME);
     }
 
-    private void external(Uri url) {
-        if (!"https".equals(url.getScheme()) || url.getHost() == null || url.getUserInfo() != null) return;
-        try { startActivity(new Intent(Intent.ACTION_VIEW, url).addCategory(Intent.CATEGORY_BROWSABLE)); }
-        catch (android.content.ActivityNotFoundException | SecurityException e) {
-            Toast.makeText(this,"未找到浏览器",Toast.LENGTH_SHORT).show();
-        }
-    }
     // The JS caller can only copy a short GitHub-issued user code and launch a fixed HTTPS page.
     // Never copy device_code, a bearer token, or arbitrary data from the page.
     private void activation(int id, String params) {
@@ -117,7 +115,7 @@ public final class MainActivity extends Activity {
             String code=github.activationCode(ticket);
             if (code.isEmpty()) {reply(id,200,b64(utf("{\"status\":409}")));return;}
             boolean copied=false, opened=false;
-            boolean foreground=preview==null && HOME.equals(web.getUrl()) && hasWindowFocus();
+            boolean foreground=project==null && HOME.equals(web.getUrl()) && hasWindowFocus();
             if (foreground && options.optBoolean("copy",true)) try {
                 ClipData clip=ClipData.newPlainText("GitHub 登录码",code.replace("-",""));
                 PersistableBundle extras=new PersistableBundle();
@@ -150,28 +148,31 @@ public final class MainActivity extends Activity {
     }
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
-        if (focused && web!=null && HOME.equals(web.getUrl()) && preview==null) {
+        if (focused && web!=null && HOME.equals(web.getUrl()) && project==null) {
             forgetFinishedCode();
             web.evaluateJavascript("window.dispatchEvent(new Event('xgit-foreground'))",null);
         }
     }
-    private void closePreview() {
-        if (preview == null) return;
-        preview.destroy();
-        preview = null;
-        web.setVisibility(WebView.VISIBLE);
-        web.requestFocus();
+    private void openProject(Uri uri) {
+        if (project != null || isFinishing() || isDestroyed()) return;
+        project = ProjectPage.open(this, uri, readingMode, this::translatePreview, () -> project=null);
+    }
+    // Only the APK's trusted page owns the worker. The remote WebView has no Java bridge.
+    private void translatePreview(String ticket, String body) {
+        if (project == null || !HOME.equals(web.getUrl())) return;
+        web.evaluateJavascript("window.xgitOffline.preview('"+ticket+"','"+b64(utf(body))+"');void 0", null);
     }
     @Override public void onBackPressed() {
-        if (preview != null) { preview.back(); return; }
+        if (project != null) { project.onBackPressed(); return; }
         web.evaluateJavascript("window.xgitBack && window.xgitBack()", answer -> {
             if (!"true".equals(answer)) finish();
         });
     }
     @Override protected void onDestroy() {
         deadlines.removeCallbacksAndMessages(null);
+        for (Integer id : chats.keySet()) bridge.cancelChat(id);
         network.shutdownNow();
-        if (preview != null) preview.destroy();
+        if (project != null) project.dismiss();
         root.removeView(web);
         web.removeJavascriptInterface("XGitBridge");
         web.destroy();
@@ -198,6 +199,12 @@ public final class MainActivity extends Activity {
     }
 
     public final class Bridge {
+        @JavascriptInterface public void previewResult(String ticket, String translations) {
+            runOnUiThread(()->{
+                if (isDestroyed() || !HOME.equals(web.getUrl())) return;
+                if (project != null) project.acceptTranslation(ticket, translations);
+            });
+        }
         @JavascriptInterface public void readingMode(String mode) {
             if ("both".equals(mode) || "zh".equals(mode) || "original".equals(mode)) readingMode = mode;
         }
@@ -249,13 +256,20 @@ public final class MainActivity extends Activity {
                 publicPage(id, base, body, "trending".equals(action));
                 return;
             }
-            boolean local = "translate".equals(action);
-            if ((!local && (!"chat".equals(action) || !validBase(base) || !has(base))) || body.length() > (local ? 10000 : 120000)) {
+            boolean stream = "chatStream".equals(action);
+            if ((!stream && !"chat".equals(action)) || !validBase(base) || !has(base) || body.length() > 120000) {
                 reply(id, 403, ""); return;
             }
-            final String url = local ? null : base + "/chat/completions";
-            final String secret = local ? "" : token;
-            network.execute(() -> post(id, url, secret, body, local));
+            final String secret = token;
+            ChatJob job = new ChatJob();
+            if (chats.putIfAbsent(id,job) != null) return;
+            network.execute(() -> post(id, base + "/chat/completions", secret, body, stream, job));
+        }
+        @JavascriptInterface public void cancelChat(int id) {
+            ChatJob job=chats.remove(id);
+            if (job==null) return;
+            HttpURLConnection conn=job.connection;
+            if (conn!=null) new Thread(conn::disconnect, "xgit-chat-stop").start();
         }
     }
 
@@ -285,49 +299,26 @@ public final class MainActivity extends Activity {
         });
     }
 
-    // The isolated reader gets only a fixed, anonymous loopback transport. No URL,
-    // proxy, model settings, cookies or authentication can be supplied by the page.
-    static HttpURLConnection translationConnection() throws IOException {
-        if (CookieHandler.getDefault() != null) throw new IOException();
-        HttpURLConnection conn = (HttpURLConnection)new URL(LOOPBACK + "/translate").openConnection(Proxy.NO_PROXY);
-        conn.setConnectTimeout(1300); conn.setReadTimeout(20000);
-        conn.setRequestProperty("Origin", LOOPBACK);
-        return conn;
-    }
-    static int postJson(HttpURLConnection conn, String body, ByteArrayOutputStream data, int limit) throws IOException {
-        conn.setInstanceFollowRedirects(false);
-        conn.setUseCaches(false);
-        conn.setRequestMethod("POST"); conn.setDoOutput(true);
-        conn.setRequestProperty("Content-Type", "application/json");
-        byte[] bytes = utf(body);
-        conn.setFixedLengthStreamingMode(bytes.length);
-        try (OutputStream stream = conn.getOutputStream()) { stream.write(bytes); }
-        int status = conn.getResponseCode();
-        if (status != 200) return status;
-        try (InputStream stream = conn.getInputStream()) {
-            byte[] buffer = new byte[8192]; int n;
-            while ((n = stream.read(buffer)) != -1) {
-                if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
-                if (data.size() + n > limit) return 413;
-                data.write(buffer, 0, n);
-            }
-        }
-        return 200;
-    }
-    private void post(int id, String url, String secret, String body, boolean local) {
+    private static final class ChatJob { volatile HttpURLConnection connection; }
+    private void post(int id, String url, String secret, String body, boolean stream, ChatJob job) {
         HttpURLConnection conn = null;
         try {
-            if (local) conn = translationConnection();
-            else {
-                conn = (HttpURLConnection)new URL(url).openConnection();
-                conn.setConnectTimeout(10000); conn.setReadTimeout(65000);
-                conn.setRequestProperty("Authorization", "Bearer " + secret);
-            }
+            job.connection = conn = (HttpURLConnection)new URL(url).openConnection();
+            if (chats.get(id)!=job) return;
+            conn.setRequestProperty("Authorization", "Bearer " + secret);
             ByteArrayOutputStream data = new ByteArrayOutputStream();
-            int status = postJson(conn, body, data, 1048576);
-            reply(id, status, status == 200 ? b64(data.toByteArray()) : "");
-        } catch (IOException | RuntimeException e) { reply(id, 0, ""); }
-        finally { if (conn != null) conn.disconnect(); }
+            int status = ChatTransport.post(conn,body,stream,part->{
+                if (chats.get(id)!=job) throw new CancellationException();
+                if (!stream) { data.write(part,0,part.length); return; }
+                final String encoded=b64(part);
+                runOnUiThread(()->{
+                    if (!isFinishing() && !isDestroyed() && HOME.equals(web.getUrl()))
+                        web.evaluateJavascript("window.xgitChunk && window.xgitChunk("+id+",'"+encoded+"')",null);
+                });
+            });
+            if (chats.remove(id,job)) reply(id, status, status==200&&!stream ? b64(data.toByteArray()) : "");
+        } catch (IOException | RuntimeException e) { if(chats.remove(id,job)) reply(id, 0, ""); }
+        finally { chats.remove(id,job); if (conn != null) conn.disconnect(); }
     }
     private void reply(int id, int status, String encoded) {
         runOnUiThread(() -> {

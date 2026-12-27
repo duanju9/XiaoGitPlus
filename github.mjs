@@ -103,6 +103,7 @@ export async function github(p, s, readTrend=fetchTrendPage) {
         lang: x.language,
         title: x.name,
         desc: x.description || "",
+        homepage: typeof x.homepage==='string' && x.homepage.length<=350 ? x.homepage : '',
         topics: x.topics,
         branch: x.default_branch,
         imgs: [],

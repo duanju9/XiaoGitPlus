@@ -88,7 +88,7 @@
           <textarea id="labRepos" rows="2" maxlength="1200" placeholder="粘贴网址或 owner/repo，每行一个，例如：&#10;ollama/ollama&#10;ggml-org/llama.cpp"></textarea>
           <button id="labImport" class="pill">加入本次问答</button>
         </details>
-        <small>自动模式按问题读取公开文档和源码片段。发送时会把所选项目的摘录、问题和最近 4 轮对话交给模型。检查资料不调用模型。</small>
+        <small>追问会沿用本次对话的文件摘录。发送时会把项目摘录、公开链接、问题和最近 4 轮对话交给模型。检查资料不调用模型。</small>
         <div class="lab-evidence"><div class="row"><select id="labDepth" aria-label="取材深度"><option value="auto">自动 · 按问题</option><option value="normal">仅 README</option><option value="deep">深度 · 多文件</option></select><button id="labCheck" class="push">检查资料</button><button id="labRefresh">刷新</button></div>
           <div id="labFiles" class="row wrap"></div><small id="labScope"></small>
           <div id="labEvidence" aria-live="polite"></div><button hidden id="labContinue">资料不完整，仍按现有内容发送</button>
@@ -97,7 +97,7 @@
         <div id="labQuick" class="row wrap"></div>
         <div id="labStatus" role="status"></div>
       </div>
-      <div class="lab-foot"><textarea id="labInput" rows="2" maxlength="1500" placeholder="问用途、实现方案，或说说你的使用场景…"></textarea><div class="row"><button id="labSetup" class="pill">配置 API</button><button id="labSend" class="primary push">发送问题</button></div></div>
+      <div class="lab-foot"><textarea id="labInput" rows="2" maxlength="1500" placeholder="问用途、实现方案，或说说你的使用场景…"></textarea><div class="row"><button id="labSetup" class="pill">配置 API</button><button id="labStream" class="pill" hidden aria-pressed="true">流式回答</button><button id="labSend" class="primary push">发送问题</button><button id="labStop" class="primary push" hidden>停止生成</button></div></div>
     </dialog>
     <dialog id="notice" aria-labelledby="noticeTitle">
       <div class="notice-body">

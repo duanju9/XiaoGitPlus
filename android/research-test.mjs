@@ -79,6 +79,21 @@ assert.ok(JSON.stringify(note).length <= 9000);
 assert.match(note.readme, /Customer support/);
 await load({deep: true});
 assert.equal(calls.length, 5);
+const original=JSON.stringify(note);
+const purpose=await load({question:'有什么作用可以干什么？',deep:true,prior:note});
+assert.equal(purpose.reused,true);
+assert.match(purpose.readme,/Customer support/);
+assert.deepEqual(purpose.files,note.files);
+assert.deepEqual(purpose.directories,note.directories);
+assert.equal(JSON.stringify(note),original);
+assert.equal(calls.length,5);
+assert.equal((await load({deep:false,prior:note})).files.length,0);
+const unrelated=await load({deep:true,prior:{...note,id:'other/project',files:[{path:'other.py',text:'foreign'}]}});
+assert.equal(unrelated.reused,undefined);assert.doesNotMatch(JSON.stringify(unrelated),/foreign/);
+const oversized={...note,files:note.files.map(f=>({...f,text:f.text.repeat(6)}))};
+const before=JSON.stringify(oversized);
+assert.ok(JSON.stringify(await load({deep:true,prior:oversized})).length<=17500);
+assert.equal(JSON.stringify(oversized),before);
 routes.set(raw + 'README.md', '# Introduction\nUpdated data.');
 assert.match((await load({refresh: true})).readme, /Updated/);
 assert.equal(calls.length, 6);
@@ -134,6 +149,27 @@ for (const {url, init} of calls) {
   assert.equal(Object.keys(init.headers).join(), 'Accept');
 }
 console.log('PASS offline: raw priority, fallback, ranking, deep files, JSON budgets, cache/TTL, retry, timeout and URL safety');
+
+// Generic plugin layout: no root README, no access to recursive trees, arbitrary package names.
+const dirs={'':['plugins','private'],plugins:['widgets'],'plugins/widgets':['src'],'plugins/widgets/src':['echo']};
+const scanned=[];
+const plugin=moduleFor(async url=>url.endsWith('plugins/widgets/src/echo/main.cpp')?new Response('void process() {}'):
+  url.endsWith('about.txt')?new Response('A collection of tools for a host.'):new Response('',{status:403}),{
+  xgitMobile:{directory:async(id,path)=>{
+    scanned.push(path);const prefix=path?path+'/':'';
+    const items=(dirs[path]||[]).map(s=>({contentType:'directory',path:prefix+s}));
+    if(!path)items.push({contentType:'file',path:'about.txt'});
+    if(path==='plugins/widgets/src/echo')items.push({contentType:'file',path:prefix+'main.cpp'});
+    return {items};
+  }}
+});
+plugin.clear();
+const other=await plugin.load('other/collection',{deep:true,question:'画出架构图'});
+assert.equal(other.readme,'');assert.ok(other.files.some(f=>f.text.includes('void process')));
+assert.ok(other.files.some(f=>f.path==='about.txt'));assert.ok(!scanned.includes('private'));
+const docsOnly=await plugin.load('other/collection',{fallbackDocs:true});assert.equal(docsOnly.files.length,1);assert.equal(docsOnly.files[0].kind,'doc');
+assert.equal((await plugin.load('other/collection')).files.length,0);
+console.log('PASS: nested plugin source, alternative text guide, README-only privacy boundary');
 
 if (process.argv.includes('--live')) {
   const live = moduleFor(fetch);

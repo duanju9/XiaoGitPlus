@@ -1,19 +1,19 @@
 # XiaoGitPlus · 小Git书增强版
 
-**安卓和 Windows 上的开源 GitHub 阅读器。** 在手机上刷热榜、收藏仓库，回到电脑读文档、看源码。开启加密同步后，两端可以合并收藏、点赞和阅读偏好。浏览公开项目无需登录或填写模型密钥。
+**安卓和 Windows 上的开源 GitHub 阅读器。** 在手机上刷热榜、离线翻译英文文档、根据真实源码提问并查看架构图。开启加密同步后，可在电脑上接着读。浏览公开项目和安卓本地翻译无需登录或填写模型密钥；AI 问答需自配接口。
 
 XiaoGitPlus is an open-source GitHub reader for Android and Windows with trending repositories, bilingual reading, optional AI project comparison and encrypted sync.
 
 | 下载 | 使用方式 |
 | --- | --- |
-| **[Windows 10 / 11 x64 · 便携版 ZIP](https://github.com/duanju9/XiaoGitPlus/releases/download/v1.1.6/XiaoGit-1.1.6-Windows-x64.zip)** | 右键「全部解压」，双击 `XiaoGit.exe`，不需要安装 Node.js。不要只复制 EXE。 |
-| **[Android 8.0+ · APK](https://github.com/duanju9/XiaoGitPlus/releases/download/v1.1.6/XiaoGit-1.1.6.apk)** | 同签名旧版可覆盖升级，无需卸载。建议更新 Android System WebView。 |
+| **[Android 8.0+ · 1.1.13 APK](https://github.com/duanju9/XiaoGitPlus/releases/download/v1.1.13/XiaoGit-1.1.13.apk)** | 同签名旧版可覆盖升级，无需卸载。建议更新 Android System WebView。[校验值](https://github.com/duanju9/XiaoGitPlus/releases/download/v1.1.13/SHA256SUMS.txt) |
+| **[Windows 10 / 11 x64 · 1.1.6 ZIP](https://github.com/duanju9/XiaoGitPlus/releases/download/v1.1.6/XiaoGit-1.1.6-Windows-x64.zip)** | 右键「全部解压」，双击 `XiaoGit.exe`，不需要安装 Node.js。不要只复制 EXE。[校验值](https://github.com/duanju9/XiaoGitPlus/releases/download/v1.1.6/SHA256SUMS.txt) |
 
-[全部版本](https://github.com/duanju9/XiaoGitPlus/releases) · [1.1.6 校验值](https://github.com/duanju9/XiaoGitPlus/releases/download/v1.1.6/SHA256SUMS.txt) · [Windows 构建与使用](desktop/README.md) · [Android 构建](android/README.md) · [反馈问题](https://github.com/duanju9/XiaoGitPlus/issues)。Windows 版未做代码签名，请核对校验值，不要关闭系统防护。
+[全部版本](https://github.com/duanju9/XiaoGitPlus/releases) · [Windows 构建与使用](desktop/README.md) · [Android 构建](android/README.md) · [反馈问题](https://github.com/duanju9/XiaoGitPlus/issues)。Windows 版未做代码签名，请核对校验值，不要关闭系统防护。
 
 > **认准仓库 `duanju9/XiaoGitPlus`。** 本项目由 [duanju9](https://github.com/duanju9) 基于 [bigww41/xiaogit](https://github.com/bigww41/xiaogit) 独立维护，保留原项目提交历史和 [MIT 许可](LICENSE)，不是上游官方发行版。感谢原作者 bigww41！
 >
-> 1.1.6 与[旧仓库同版](https://github.com/duanju9/xiaogit/releases/tag/v1.1.6)的安装包和校验值完全一致。应用仍显示「小Git书」，内置帮助可能指向旧仓库。已安装 1.1.6 的用户无需重装或迁移数据。
+> 应用名称仍为「小Git书」。本次只更新 Android，Windows 继续使用 1.1.6，两端仍可同步。旧版内置帮助可能指向原仓库。
 
 ## 可以做什么？
 
@@ -21,7 +21,7 @@ XiaoGitPlus is an open-source GitHub reader for Android and Windows with trendin
 | :---: | :---: | :---: | :---: |
 | <img src="docs/android/trending116.png" width="220" alt="GitHub 日榜、周榜和月榜"> | <img src="docs/android/bilingual116.png" width="220" alt="React 公开说明中英对照"> | <img src="docs/android/compare116.png" width="220" alt="比较 LocalSend 与 Syncthing 的使用场景"> | <img src="docs/android/sync116.png" width="220" alt="加密合并两台设备的收藏，问答单独启用"> |
 
-- **发现和阅读**：按分类浏览图文卡片，查看 Trending 日、周、月榜，读公开仓库的 README、Issue 和版本更新。实时双语需要[本机翻译服务](INSTALL.md)，未启用时保留原文或已有译文。
+- **发现和阅读**：按分类浏览图文卡片，查看 Trending 日、周、月榜，读公开仓库的 README、Issue 和版本更新。安卓 1.1.7 起可直接离线英译简中；Windows 和安卓 1.1.6 仍需[本机翻译服务](INSTALL.md)。
 - **源码与提问**：按目录和行号定位源码。可从收藏、GitHub Star、热榜混选最多 4 个项目，先检查资料，再按实际使用场景提问。AI 需要自配模型接口，可能产生费用。
 - **可选同步**：默认关闭；使用同一 GitHub 账号、独立同步口令和每台设备各自的加密 Gist，不同步令牌或模型 API Key。
 
@@ -41,7 +41,21 @@ XiaoGitPlus is an open-source GitHub reader for Android and Windows with trendin
 
 *桌面界面截图：使用同版 Electron 在 Linux ARM64 测试环境渲染，关闭外部图片。并非 Windows 实机截图。*
 
-## 从 1.1.0 升级，有哪些变化？
+## Android 1.1.13 更新记录
+
+本次合并 1.1.6 之后的安卓端改动，无需逐版安装。
+
+- **1.1.13 · GitHub 原版网页**：修复跳转链接被误报为「无法在只读模式中打开此页」。原版页面改用独立的应用内浏览窗口，支持正常跳转、翻译及加载失败重试。账号授权和文件下载仍需使用系统浏览器。
+- **1.1.12 · 问答链接翻译**：官网、演示和文档网页可切换双语、仅中文或原文。纯文本说明可以翻译；源码和指定行号保留原样。
+- **1.1.11 · 大型仓库取材**：根目录没有 README 时继续查找子目录说明和相关文件，标明取材范围。
+- **1.1.10 · 试用与安装入口**：区分在线试用、项目主页、下载页和依赖库。项目解读可引用实际说明，不再仅依据简介。
+- **1.1.9 · 连续追问**：沿用当前项目的文档和源码摘录，刷新可重新读取。
+- **1.1.8 · 流式问答与架构图**：支持停止生成、切换普通回答和本地预览 Mermaid 图表。
+- **1.1.7 · 内置离线英译中**：手机不再需要额外部署翻译服务。新网页和项目资料的加载仍需要网络。
+
+**试试看**：在「项目问答」中加入 `airwindows/airwindows`，输入「能直接用吗？有试用入口吗？画出架构图」，先点「检查资料」。检查不消耗模型额度；只有发送问题才调用配置的模型。单个插件的样本不代表整个仓库。
+
+## 早期版本
 
 - **1.1.6 · Windows 便携版**：独立桌面窗口，手机与电脑可以合并收藏及阅读偏好，支持手动和自动同步。
 - **1.1.5 · 可选加密同步**：多设备独立副本，问答记录单独开启。同步格式与本次发布兼容。
@@ -68,7 +82,7 @@ XiaoGitPlus is an open-source GitHub reader for Android and Windows with trendin
 
 **试一次对比：** 选中两个项目，输入「我想离线使用，哪一个更适合？请列出依据和不确定的地方」。先点「检查资料」查看每个仓库读到了什么，再决定是否使用深度模式。提问需要配置自己的模型 API，可能产生费用。
 
-**翻译说明：** 内置 24 条精选项目译文。新项目的实时翻译需要在同一设备启动[本机翻译服务](INSTALL.md)，未配置时显示原文。其他浏览功能不需要该服务。
+**翻译说明：** 安卓 1.1.7 起，[内置模型](android/README.md)可在手机本地翻译英文简介、README 和帖子。无需另装服务或填写 API Key，首次需等待模型加载；不支持时显示原文，请更新系统 WebView 后重试。获取新的 GitHub 内容仍需联网。Windows 1.1.6 和更早的安卓包使用[本机翻译服务](INSTALL.md)。
 
 ## 其他使用方式
 
@@ -108,7 +122,7 @@ Node.js 22+，运行 `npm ci` 和 `npm start`，打开 http://127.0.0.1:5178 。
 
 可在设置页填写 DeepSeek 密钥（刷新清除），或为本地 Node 进程提供 DEEPSEEK_API_KEY。默认模型 deepseek-flash，thinking.type 为 disabled。也可使用兼容的自定义接口，需允许浏览器跨域请求，并支持相应参数。请只填信任的服务地址。服务进程的密钥只发给 DeepSeek，不用于自定义接口。请勿将本地服务暴露到公网。
 
-AI 探索会发送提示词、需求及候选仓库摘要，开启个性化后还会附加兴趣标签，通常分两次请求。AI 解读基于仓库描述。每日预算按浏览器本地已记录的用量判断，单次请求可能超过剩余额度。开启个性化后首页根据本机行为调整排序，偏好滑块同时用于本地排序和 AI 筛选。点赞、收藏、作者关注、浏览记录及留言保存在当前浏览器，不同步到 GitHub。关注后，详情页会从 GitHub 获取该作者的其他项目，最多预览 3 个。关注页轮流展示各位作者的项目，向下滚动会继续加载，某位作者的项目看完后由其余作者接续。点击卡片或详情里的作者头像、名称可按 Star 数浏览该作者的项目，向下滚动加载更多。
+AI 探索会发送提示词、需求及候选仓库摘要，开启个性化后还会附加兴趣标签，通常分两次请求。AI 解读还会尝试读取公开说明与使用入口。每日预算按浏览器本地已记录的用量判断，单次请求可能超过剩余额度。开启个性化后首页根据本机行为调整排序，偏好滑块同时用于本地排序和 AI 筛选。点赞、收藏、作者关注、浏览记录及留言保存在当前浏览器，不同步到 GitHub。关注后，详情页会从 GitHub 获取该作者的其他项目，最多预览 3 个。关注页轮流展示各位作者的项目，向下滚动会继续加载，某位作者的项目看完后由其余作者接续。点击卡片或详情里的作者头像、名称可按 Star 数浏览该作者的项目，向下滚动加载更多。
 
 首次确认隐私选项后，新手引导会逐步高亮导航按钮、搜索框、自定义标签和换一批，并打开项目详情演示关注和分享，可跳过，也可在「设置 → 隐私与数据 → 新手引导」重看。切换分类或离开发现页时，已显示的列表和阅读位置会临时保留在当前页面内，点「换一批」可主动更新。详情页点「分享」可复制当前仓库地址或包含该地址的 Agent 安装提示词。
 

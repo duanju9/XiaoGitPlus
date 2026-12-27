@@ -1,6 +1,6 @@
 # 在电脑上使用 XiaoGitPlus（小Git书增强版）
 
-Windows 10 / 11 x64 推荐[下载桌面便携版](https://github.com/duanju9/XiaoGitPlus/releases/latest)，全部解压后双击 `XiaoGit.exe`。需要和安卓设备同步时请使用桌面版，不是网页预览。详见[桌面说明](desktop/README.md)。
+Windows 10 / 11 x64 推荐[下载桌面便携版 1.1.6](https://github.com/duanju9/XiaoGitPlus/releases/download/v1.1.6/XiaoGit-1.1.6-Windows-x64.zip)，全部解压后双击 `XiaoGit.exe`。需要和安卓设备同步时请使用桌面版，不是网页预览。详见[桌面说明](desktop/README.md)。
 
 ## 可选：部署本地网页服务
 
@@ -15,7 +15,7 @@ Windows 10 / 11 x64 推荐[下载桌面便携版](https://github.com/duanju9/Xia
 
 ## 本机双语版（可选）
 
-列表和详情可切换「双语 / 仅中文 / 原文」。24 条精选简介自带译文；实时英文简介由本机 Python 3 进程按需翻译，失败时保留原文。浏览器最多缓存 300 条，清除本站数据时一并移除。静态预览不运行离线模型。Android 版在同一设备运行本服务时也可使用实时翻译，见 [Android 构建说明](android/README.md)。
+列表和详情可切换「双语 / 仅中文 / 原文」。24 条精选简介自带译文；本机网页和 Windows 1.1.6 的实时英文简介由本机 Python 3 进程按需翻译，失败时保留原文。浏览器最多缓存 300 条，清除本站数据时一并移除。静态预览不运行离线模型。Android 1.1.7 起已内置离线模型，不必执行下列步骤，见 [Android 构建说明](android/README.md)。
 
 只有在新设备上重建翻译环境时，才需在仓库根目录运行以下命令（已验证 Linux ARM64、Python 3.12、Node.js 24）。模型和依赖仅放在 `.translation/`，不随 Git 提交。
 

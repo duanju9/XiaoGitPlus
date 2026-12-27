@@ -5,6 +5,7 @@ document.querySelector('.logo').addEventListener('click', event => event.prevent
 let sequence = 0;
 const requests = new Map();
 window.xgitReply = (id, status, encoded) => {
+  if(id<0)return window.xgitStream?.end(id,status);
   const pending = requests.get(id);
   if (!pending) return;
   requests.delete(id);
@@ -20,7 +21,7 @@ window.xgitReply = (id, status, encoded) => {
 function call(action, base, body) {
   return new Promise((resolve,reject) => {
     const id = ++sequence;
-    const timer = setTimeout(() => { requests.delete(id); reject(Error("请求超时，请重试")); }, action === "directory" || action === 'trending' ? 11500 : action === "translate" ? 22000 : 80000);
+    const timer = setTimeout(() => { requests.delete(id); reject(Error("请求超时，请重试")); }, action === "directory" || action === 'trending' ? 11500 : 80000);
     requests.set(id, { resolve, reject, timer, action });
     if (action === "github") bridge.github(id, base, body);
     else bridge.request(id, action, base, body);
@@ -36,10 +37,11 @@ window.xgitMobile = Object.freeze({
     if (error) throw Error(error);
   },
   chat: (base, body) => call("chat", base, body),
+  stream: bridge.cancelChat && window.xgitStream?.start,
   directory: (repo,path,ref) => call('directory',repo,JSON.stringify({path,ref})).then(r=>r.json()),
   trending: (period='daily') => github('/trending',new URLSearchParams({since:period}),readTrendNative),
   github: (action, params = {}) => call("github", action, JSON.stringify(params)).then(r=>r.json()),
-  translate: texts => call("translate", "", JSON.stringify({texts})).then(r=>r.json()),
+  translate: texts => window.xgitOffline.translate(texts),
 });
 window.xiaogitStandalone = async url => {
   if (url === "/data.json") return (await fetch(url)).json();
@@ -56,6 +58,7 @@ document.addEventListener("input", e => {
   if (e.target.matches('input[type="range"]')) e.target.nextElementSibling.value = e.target.value + "%";
 });
 window.xgitBack = () => {
+  const zoom=document.querySelector('#xgZoom[open]');if(zoom){zoom.close();return true;}
   if (window.xgitAccount?.back()) return true;
   if (window.xgitReader?.isOpen()) { window.xgitReader.back(); return true; }
   const open = [...document.querySelectorAll('dialog[open]')].reverse();

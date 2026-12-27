@@ -223,11 +223,15 @@
     stack.push(page);
     display();
   }
+  // Plain guides linked by Q&A should open in the reader, not as source code.
+  // Keep explicit line anchors and build/dependency files in the exact source viewer.
+  const plainGuide=path=>!/(?:^|\/)(?:CMakeLists|requirements[^/]*|constraints[^/]*|packages|checksums?)\.txt$/i.test(path)&&
+    /(?:\.(?:txt|rst|adoc|asciidoc|mdown)|(?:^|\/)(?:readme|contributing|changelog|license|authors))$/i.test(path);
   function readingControls(p){
     const engine=window.xgitImmersive, reading=window.xgitReading;
     if(!engine||!reading)return;
     let tools=p.root.querySelector('.xr-language');
-    if(['compose','preview'].includes(p.view)||(p.tab==='code'&&(!/\.(mdx?|markdown)$/i.test(p.path)||p.line))){
+    if(['compose','preview'].includes(p.view)||(p.tab==='code'&&(p.type!=='blob'||p.line||(!/\.(mdx?|markdown)$/i.test(p.path)&&!plainGuide(p.path))))){
       engine.mount(null);return;
     }
     if(!tools){
@@ -237,7 +241,8 @@
       const retry=button('重试',()=>engine.resume(),'xr-retry');retry.hidden=true;
       const label=state=>{
         const off=reading.mode()==='original';retry.hidden=off||state!=='error';
-        info.textContent=off?'原文阅读':state==='error'?'本机服务未连接':state==='busy'?'正在翻译…':'本机翻译';
+        const offline=!!window.xgitOffline;
+        info.textContent=off?'原文阅读':state==='error'?(offline?'离线翻译失败':'本机服务未连接'):state==='busy'?'正在翻译…':offline?'离线翻译':'本机翻译';
       };
       p.readingStatus=label;
       controls.onclick=e=>{const value=e.target.closest('button')?.dataset.reading;if(value){reading.set(value);label('idle');}};
@@ -450,7 +455,12 @@
       body.append(slot);
       load(p, slot, async active => {
         const text = await readme(p, active);
-        if (active()) return markdown(text, repo);
+        if (active()) {
+          const page=markdown(text,repo);
+          const links=globalThis.xgitEntries?.entries(text,repo);
+          if(links?.length)page.prepend(globalThis.xgitEntries.entryCard(links));
+          return page;
+        }
       });
     } else if (p.tab === 'issues') issues(p, body);
     else if (p.tab === 'discussions') discussions(p, body);
@@ -487,6 +497,20 @@
           const doc=markdown(source.text,repo,true,path,ref), raw=el('details','xr-release',el('summary','','查看 Markdown 源码'));
           raw.addEventListener('toggle',()=>{if(raw.open&&raw.childElementCount===1)raw.append(codeViewer(p,source,ask(path)));});
           return box(raw,doc);
+        }
+        if(!p.line&&plainGuide(path)){
+          const doc=el('div','xr-copy'),raw=el('details','xr-release',el('summary','','查看原文件和行号'));
+          raw.addEventListener('toggle',()=>{if(raw.open&&raw.childElementCount===1)raw.append(codeViewer(p,source,ask(path)));});
+          const rows=source.text.split(/\r?\n/),more=button('继续阅读',append,'xr-wide');
+          let pos=0;
+          function append(){
+            more.remove();
+            const until=Math.min(rows.length,pos+120);
+            for(;pos<until;pos++)if(rows[pos].trim())doc.append(el('div','xr-plain',rows[pos]));
+            if(pos<rows.length)doc.append(more);
+            else if(source.truncated)doc.append(note('仅显示已读取的开头部分。'));
+          }
+          append();return box(raw,doc);
         }
         return codeViewer(p, source, ask(path));
       }

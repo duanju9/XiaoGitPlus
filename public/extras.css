@@ -14,6 +14,34 @@
 .xg-md code, .xg-md kbd { background:#f0f2f6; border-radius:4px; padding:2px 4px; font-size:.9em; }
 .xg-md pre { color:#edf3ff; background:#202839; padding:12px; white-space:pre; line-height:1.55; }
 .xg-md pre code { background:none; padding:0; }
+.xg-entries{display:grid;gap:6px;margin:12px 0;padding:12px;border:1px solid #dce4ee;border-radius:15px;background:#f8fafc;white-space:normal;color:#21324a;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+.xg-entries a,#xgit-reader .xg-entries a{display:flex;align-items:center;gap:9px;min-height:42px;padding:8px 11px;border-radius:10px;background:white;color:#264483;text-decoration:none;border:1px solid #e2e9f4}
+.xg-entries a[data-kind=try],#xgit-reader .xg-entries a[data-kind=try]{background:#155a46;color:white;border-color:#155a46}
+.xg-entries b{white-space:nowrap;font-size:14px}
+.xg-entries span{flex:1;text-align:right;direction:ltr;font-size:12px;opacity:.9}
+.xg-entries small,#xgit-reader .xg-entries small{display:block;font-size:11px;color:#606f82;line-height:1.5;margin:2px 0 0}
+#explanation{white-space:normal;overflow-wrap:anywhere;margin:12px 0}
+#research [hidden]{display:none!important}
+#labStream{font-size:13px;padding:9px 12px}
+#labStream[aria-pressed=true]{color:#224b93;background:#edf3ff}
+#labStop{background:#22293b;color:white}
+.xg-writing:after{display:inline-block;content:'';border-radius:50%;width:9px;height:9px;background:#dc2850;animation:xg-pulse 1s ease-in-out infinite alternate}
+@keyframes xg-pulse{to{opacity:.28}}
+.xg-interrupted,.xg-drawing{display:block;color:#65516a;font-size:13px;margin:10px 0}
+.xg-diagram{border:1px solid #dce2ed;background:white;border-radius:16px;margin:14px 0;overflow:hidden}
+.xg-tools{display:flex;align-items:center;gap:2px;padding:6px 7px;background:#f5f7fa;border-bottom:1px solid #e3e7ef;flex:none}
+.xg-tools b{margin-right:auto;padding-left:5px;letter-spacing:.2px;font-size:12px;color:#495775}
+.xg-tools button{white-space:nowrap;color:#526079;border-radius:9px;padding:8px 7px;font-size:13px;line-height:1.3;background:transparent}
+.xg-tools button[aria-pressed=true]{color:#203152;background:white;box-shadow:0 1px 4px #20315220;font-weight:650}
+.xg-diagram pre{margin:0;border-radius:0;max-height:48vh;user-select:text}
+.xg-preview{padding:8px 4px;text-align:center;font-size:13px;color:#5b6781}
+.xg-preview img{display:block;margin:auto;cursor:zoom-in;width:100%;max-height:460px;object-fit:contain}
+#xgZoom{margin:0;inset:0;padding:0;max-width:none;max-height:none;width:100vw;height:100vh;height:100dvh;border:0;border-radius:0;background:white}
+#xgZoom[open]{display:flex;flex-direction:column}
+#xgZoom .xg-tools button{min-width:44px;min-height:44px;font-size:15px}
+.xg-pan{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;display:flex;touch-action:pan-x pan-y}
+.xg-pan img{display:block;flex:none;max-width:none;max-height:none;margin:auto;height:auto;align-self:flex-start}
+@media(max-width:360px){.xg-tools button{font-size:12px;padding:8px 5px}.lab-foot .row{gap:4px}.lab-foot button{font-size:13px;padding:9px 10px}}
 #ghHome { color:#313853; font-weight:650; font-size:13px; position:relative; }
 #ghHome.signed-in:after {content:'';background:#29ae74;width:7px;height:7px;border-radius:50%;position:absolute;top:0;right:1px;}
 #ghLogin { width:min(94vw,490px); height:fit-content; max-height:90dvh; overflow:auto; padding:0; }
