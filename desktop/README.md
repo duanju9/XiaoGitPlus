@@ -1,6 +1,6 @@
 # Windows 桌面版 · 1.1.6
 
-[下载 x64 便携包](https://github.com/duanju9/xiaogit/releases/download/v1.1.6/XiaoGit-1.1.6-Windows-x64.zip)后在 Windows 10 / 11 右键「全部解压」，打开 `XiaoGit.exe`。无需管理员权限，不依赖 Node 服务。请勿分离运行时文件。此社区版未做 Windows 代码签名，建议使用 PowerShell `Get-FileHash .\XiaoGit-1.1.6-Windows-x64.zip` 对照同版 SHA256SUMS.txt，不要关闭系统保护。
+[下载 x64 便携包](https://github.com/duanju9/XiaoGitPlus/releases/download/v1.1.6/XiaoGit-1.1.6-Windows-x64.zip)后在 Windows 10 / 11 右键「全部解压」，打开 `XiaoGit.exe`。无需管理员权限，不依赖 Node 服务。请勿分离运行时文件。此社区版未做 Windows 代码签名，建议使用 PowerShell `Get-FileHash .\XiaoGit-1.1.6-Windows-x64.zip` 对照同版 SHA256SUMS.txt，不要关闭系统保护。
 
 右上「手机同步」或 `Ctrl+Shift+S`：先在有数据的设备完成首次同步，再在另一端授权相同 GitHub 账号、检查云端、输入相同口令。详见[使用步骤](../README.md#把手机收藏同步到电脑)。`/` 搜索，按 Alt 显示桌面菜单。翻译使用可选的本机服务；浏览、同步和模型请求无需它。部分外链和 GitHub 官网授权由系统浏览器处理。
 

@@ -8,4 +8,4 @@
 6. 数据保存在 %APPDATA%\XiaoGitReader，不在解压目录。不要将该目录复制到另一台电脑。使用公用电脑时请在「设置」中清除本机数据；这不会删除云端副本。
 7. 便携版未内置翻译服务，未运行本机翻译服务时显示原文或已缓存译文。适用于公开项目，不要输入机密信息。
 
-本版没有 Windows 代码签名。仅从 https://github.com/duanju9/xiaogit/releases 下载，打开前请核对 SHA256SUMS.txt。不要关闭系统防护。
+本版没有 Windows 代码签名。请从 https://github.com/duanju9/XiaoGitPlus/releases 下载，打开前请核对 SHA256SUMS.txt。不要关闭系统防护。

@@ -1,15 +1,31 @@
-# 小Git书 · Windows + Android 1.1.6
+# XiaoGitPlus · 小Git书增强版
 
-在手机上收藏 GitHub 项目，回到电脑继续阅读、看源码、对比最多 4 个公开仓库。浏览不要求登录或配置模型；跨设备同步默认关闭。
+**安卓和 Windows 上的开源 GitHub 阅读器。** 在手机上刷热榜、收藏仓库，回到电脑读文档、看源码。开启加密同步后，两端可以合并收藏、点赞和阅读偏好。浏览公开项目无需登录或填写模型密钥。
+
+XiaoGitPlus is an open-source GitHub reader for Android and Windows with trending repositories, bilingual reading, optional AI project comparison and encrypted sync.
 
 | 下载 | 使用方式 |
 | --- | --- |
-| **[Windows 10 / 11 x64 · 便携版 ZIP](https://github.com/duanju9/xiaogit/releases/download/v1.1.6/XiaoGit-1.1.6-Windows-x64.zip)** | 右键「全部解压」，双击 `XiaoGit.exe`，不需要安装 Node.js。不要只复制 EXE。 |
-| **[Android 8.0+ · APK](https://github.com/duanju9/xiaogit/releases/download/v1.1.6/XiaoGit-1.1.6.apk)** | 本社区分支同签名旧版可覆盖升级，无需卸载。建议更新 Android System WebView。 |
+| **[Windows 10 / 11 x64 · 便携版 ZIP](https://github.com/duanju9/XiaoGitPlus/releases/download/v1.1.6/XiaoGit-1.1.6-Windows-x64.zip)** | 右键「全部解压」，双击 `XiaoGit.exe`，不需要安装 Node.js。不要只复制 EXE。 |
+| **[Android 8.0+ · APK](https://github.com/duanju9/XiaoGitPlus/releases/download/v1.1.6/XiaoGit-1.1.6.apk)** | 同签名旧版可覆盖升级，无需卸载。建议更新 Android System WebView。 |
 
-[版本说明](https://github.com/duanju9/xiaogit/releases/tag/v1.1.6) · [SHA-256 校验值](https://github.com/duanju9/xiaogit/releases/download/v1.1.6/SHA256SUMS.txt) · [Windows 构建与使用](desktop/README.md) · [Android 构建](android/README.md)。Windows 版未做代码签名，建议核对校验值，不要关闭系统防护。
+[全部版本](https://github.com/duanju9/XiaoGitPlus/releases) · [1.1.6 校验值](https://github.com/duanju9/XiaoGitPlus/releases/download/v1.1.6/SHA256SUMS.txt) · [Windows 构建与使用](desktop/README.md) · [Android 构建](android/README.md) · [反馈问题](https://github.com/duanju9/XiaoGitPlus/issues)。Windows 版未做代码签名，请核对校验值，不要关闭系统防护。
 
-这是 [duanju9](https://github.com/duanju9) 基于 [bigww41/xiaogit](https://github.com/bigww41/xiaogit) 维护的社区分支，不是上游官方发行版。感谢原作者！
+> **认准仓库 `duanju9/XiaoGitPlus`。** 本项目由 [duanju9](https://github.com/duanju9) 基于 [bigww41/xiaogit](https://github.com/bigww41/xiaogit) 独立维护，保留原项目提交历史和 [MIT 许可](LICENSE)，不是上游官方发行版。感谢原作者 bigww41！
+>
+> 1.1.6 与[旧仓库同版](https://github.com/duanju9/xiaogit/releases/tag/v1.1.6)的安装包和校验值完全一致。应用仍显示「小Git书」，内置帮助可能指向旧仓库。已安装 1.1.6 的用户无需重装或迁移数据。
+
+## 可以做什么？
+
+| 看 GitHub 热榜 | 中英对照读文档 | AI 对比项目 | 手机与电脑同步 |
+| :---: | :---: | :---: | :---: |
+| <img src="docs/android/trending116.png" width="220" alt="GitHub 日榜、周榜和月榜"> | <img src="docs/android/bilingual116.png" width="220" alt="React 公开说明中英对照"> | <img src="docs/android/compare116.png" width="220" alt="比较 LocalSend 与 Syncthing 的使用场景"> | <img src="docs/android/sync116.png" width="220" alt="加密合并两台设备的收藏，问答单独启用"> |
+
+- **发现和阅读**：按分类浏览图文卡片，查看 Trending 日、周、月榜，读公开仓库的 README、Issue 和版本更新。实时双语需要[本机翻译服务](INSTALL.md)，未启用时保留原文或已有译文。
+- **源码与提问**：按目录和行号定位源码。可从收藏、GitHub Star、热榜混选最多 4 个项目，先检查资料，再按实际使用场景提问。AI 需要自配模型接口，可能产生费用。
+- **可选同步**：默认关闭；使用同一 GitHub 账号、独立同步口令和每台设备各自的加密 Gist，不同步令牌或模型 API Key。
+
+*以上为安卓 1.1.6 包内页面渲染，账号、同步内容和 AI 回答为演示数据。*
 
 ## 把手机收藏同步到电脑
 

@@ -1,14 +1,14 @@
-# 在电脑上使用小Git书
+# 在电脑上使用 XiaoGitPlus（小Git书增强版）
 
-Windows 10 / 11 x64 推荐[下载桌面便携版](https://github.com/duanju9/xiaogit/releases/latest)，全部解压后双击 `XiaoGit.exe`。需要和安卓设备同步时请使用桌面版，不是网页预览。详见[桌面说明](desktop/README.md)。
+Windows 10 / 11 x64 推荐[下载桌面便携版](https://github.com/duanju9/XiaoGitPlus/releases/latest)，全部解压后双击 `XiaoGit.exe`。需要和安卓设备同步时请使用桌面版，不是网页预览。详见[桌面说明](desktop/README.md)。
 
 ## 可选：部署本地网页服务
 
 用户可以直接把下面这段话交给有终端权限的 AI 助手。
 
-> 请把 https://github.com/bigww41/xiaogit 克隆到本机的独立目录，按 INSTALL.md 安装并验证本地版，然后帮我打开。不要上传密钥或开放公网端口。
+> 请把 https://github.com/duanju9/XiaoGitPlus 克隆到本机的独立目录，按 INSTALL.md 安装并验证本地版，然后帮我打开。不要上传密钥或开放公网端口。
 
-1. 检查 Git、Node.js 22+ 和 npm。运行 `git clone https://github.com/bigww41/xiaogit.git`，然后进入 xiaogit。已存在同名目录时保留用户文件，使用新目录或复用已确认的同一项目。没有 Git 也可下载仓库 ZIP 后解压。
+1. 检查 Git、Node.js 22+ 和 npm。运行 `git clone https://github.com/duanju9/XiaoGitPlus.git`，然后进入 XiaoGitPlus。已存在同名目录时保留用户文件，使用新目录或复用已确认的同一项目。没有 Git 也可下载仓库 ZIP 后解压。
 2. 在新目录运行 `npm ci --ignore-scripts`。确认 5178 端口空闲，在独立终端或宿主托管的后台进程运行 `npm start`。端口被占用时先识别已有服务，不要杀掉其他进程。
 3. 验证 http://127.0.0.1:5178/status 返回含布尔值 ready 的 JSON（false 表示未配置 AI，属于正常状态），首页标题含「小Git书」，再用内置或系统浏览器打开 http://127.0.0.1:5178/ 。告知用户停止方式（服务终端按 Ctrl+C）和下次启动命令。
 4. 不需要 GitHub 账号或 API Key。如需 AI，让用户自行在设置中输入密钥。没有 Node 环境时也可直接预览 docs/index.html，使用浏览器直连模式。

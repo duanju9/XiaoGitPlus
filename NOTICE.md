@@ -1,6 +1,6 @@
 # 使用与隐私声明
 
-小Git书原项目由 bigww41 维护，本社区分支由 duanju9 维护，用于发现公开的 GitHub 项目。项目、图片和商标归各自权利人所有。内容筛选可能遗漏或误判，外部链接和代码请自行核实。未成年人请在监护人指导下使用。
+小Git书原项目由 bigww41 维护，XiaoGitPlus（小Git书增强版）由 duanju9 独立维护，用于发现公开的 GitHub 项目。项目、图片和商标归各自权利人所有。内容筛选可能遗漏或误判，外部链接和代码请自行核实。未成年人请在监护人指导下使用。
 
 联网范围　网页版由 GitHub Pages 托管。浏览时 GitHub 和精选图片来源站点可收到 IP 地址等网络信息。搜索词、筛选条件和启用个性化后的推荐主题会发往 GitHub，部分服务位于境外。
 
@@ -16,4 +16,4 @@ GitHub 账号　安卓与 Windows 一键登录会将短时有效的设备码写�
 
 可选 AI　使用 AI 时，需求、提示词、相关项目摘要及启用个性化后的偏好可能发送至 DeepSeek 或自选接口。项目问答会发送所选公开仓库的文档、目录或源码摘录和最近最多 4 轮对话。检查资料不调用模型。自动 AI 推荐另需开启，会发送互动摘要。安卓端可选择在 Android Keystore 保护下保存账号凭据或模型密钥。请勿输入敏感信息，生成结果请核实。
 
-本站原创代码采用 MIT 许可。[许可全文](https://github.com/bigww41/xiaogit/blob/main/LICENSE) · [内容举报与反馈](https://github.com/bigww41/xiaogit/issues/new)（公开，请勿提交个人信息）
+本站原创代码采用 MIT 许可。[许可全文](LICENSE) · [内容举报与反馈](https://github.com/duanju9/XiaoGitPlus/issues/new)（公开，请勿提交个人信息）
