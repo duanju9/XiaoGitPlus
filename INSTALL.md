@@ -1,4 +1,8 @@
-# 在电脑上使用 XiaoGitPlus（小Git书增强版）
+# 安装 XiaoGitPlus（小Git书增强版）
+
+**Android 8.0+**：[下载 1.1.13 APK](https://github.com/duanju9/XiaoGitPlus/releases/download/v1.1.13/XiaoGit-1.1.13.apk)。同签名旧版可直接覆盖升级。
+
+**iPhone / iPad 16.4+ 测试版**：[下载 Xcode 工程或未签名 IPA](https://github.com/duanju9/XiaoGitPlus/releases/tag/v1.1.13-ios.1)。未签名包不能直接安装，请先看 [Mac 签名与运行步骤](ios/README.md)。目前尚未真机验证。
 
 Windows 10 / 11 x64 推荐[下载桌面便携版 1.1.6](https://github.com/duanju9/XiaoGitPlus/releases/download/v1.1.6/XiaoGit-1.1.6-Windows-x64.zip)，全部解压后双击 `XiaoGit.exe`。需要和安卓设备同步时请使用桌面版，不是网页预览。详见[桌面说明](desktop/README.md)。
 

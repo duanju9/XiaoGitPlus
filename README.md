@@ -1,19 +1,22 @@
 # XiaoGitPlus · 小Git书增强版
 
-**安卓和 Windows 上的开源 GitHub 阅读器。** 在手机上刷热榜、离线翻译英文文档、根据真实源码提问并查看架构图。开启加密同步后，可在电脑上接着读。浏览公开项目和安卓本地翻译无需登录或填写模型密钥；AI 问答需自配接口。
+**开源 GitHub 阅读器，提供 Android 和 Windows 正式版，以及 iPhone / iPad 测试版。** 在手机上刷热榜、离线翻译英文文档、根据源码提问并查看架构图。浏览公开项目和手机本地翻译无需登录或填写模型密钥；AI 问答需自配接口。
 
-XiaoGitPlus is an open-source GitHub reader for Android and Windows with trending repositories, bilingual reading, optional AI project comparison and encrypted sync.
+XiaoGitPlus is an open-source GitHub reader for Android and Windows. The experimental iOS / iPadOS build requires signing and has not been tested on Apple hardware.
 
 | 下载 | 使用方式 |
 | --- | --- |
 | **[Android 8.0+ · 1.1.13 APK](https://github.com/duanju9/XiaoGitPlus/releases/download/v1.1.13/XiaoGit-1.1.13.apk)** | 同签名旧版可覆盖升级，无需卸载。建议更新 Android System WebView。[校验值](https://github.com/duanju9/XiaoGitPlus/releases/download/v1.1.13/SHA256SUMS.txt) |
 | **[Windows 10 / 11 x64 · 1.1.6 ZIP](https://github.com/duanju9/XiaoGitPlus/releases/download/v1.1.6/XiaoGit-1.1.6-Windows-x64.zip)** | 右键「全部解压」，双击 `XiaoGit.exe`，不需要安装 Node.js。不要只复制 EXE。[校验值](https://github.com/duanju9/XiaoGitPlus/releases/download/v1.1.6/SHA256SUMS.txt) |
+| **[iPhone / iPad · 1.1.13 测试版](https://github.com/duanju9/XiaoGitPlus/releases/tag/v1.1.13-ios.1)** | iOS / iPadOS 16.4+。建议下载 [Xcode 工程](https://github.com/duanju9/XiaoGitPlus/releases/download/v1.1.13-ios.1/XiaoGitPlus-1.1.13-Xcode.zip)，按[签名指南](ios/README.md)在 Mac 上安装。[未签名 IPA](https://github.com/duanju9/XiaoGitPlus/releases/download/v1.1.13-ios.1/XiaoGitPlus-1.1.13-iOS-unsigned.ipa) **不能直接安装**。[校验值](https://github.com/duanju9/XiaoGitPlus/releases/download/v1.1.13-ios.1/SHA256SUMS.txt) |
 
 [全部版本](https://github.com/duanju9/XiaoGitPlus/releases) · [Windows 构建与使用](desktop/README.md) · [Android 构建](android/README.md) · [反馈问题](https://github.com/duanju9/XiaoGitPlus/issues)。Windows 版未做代码签名，请核对校验值，不要关闭系统防护。
 
 > **认准仓库 `duanju9/XiaoGitPlus`。** 本项目由 [duanju9](https://github.com/duanju9) 基于 [bigww41/xiaogit](https://github.com/bigww41/xiaogit) 独立维护，保留原项目提交历史和 [MIT 许可](LICENSE)，不是上游官方发行版。感谢原作者 bigww41！
 >
-> 应用名称仍为「小Git书」。本次只更新 Android，Windows 继续使用 1.1.6，两端仍可同步。旧版内置帮助可能指向原仓库。
+> 应用名称仍为「小Git书」。加密同步目前只支持 Android 与 Windows。iOS 测试版未上架 App Store 或 TestFlight，尚未在 Apple 真机上验证。
+
+**[九张功能图与推广文案](docs/media/README.md)** · [九图打包下载](https://github.com/duanju9/XiaoGitPlus/releases/download/v1.1.13-ios.1/XiaoGitPlus-1.1.13-Media.zip) · [历史七图备份](https://github.com/duanju9/XiaoGitPlus/releases/download/v1.1.13-ios.1/XiaoGitPlus-1.1.6-Posters.zip)
 
 ## 可以做什么？
 
@@ -27,7 +30,17 @@ XiaoGitPlus is an open-source GitHub reader for Android and Windows with trendin
 
 *以上为安卓 1.1.6 包内页面渲染，账号、同步内容和 AI 回答为演示数据。*
 
-## 把手机收藏同步到电脑
+## iPhone / iPad 测试版
+
+| 发现页 | 离线英译中 |
+| :---: | :---: |
+| <img src="docs/ios/home.png" width="258" alt="iOS 包内的发现页"> | <img src="docs/ios/bilingual.png" width="258" alt="React 说明中英对照"> |
+
+上图由 Linux WebKit 加载包内页面生成，并非 iPhone 实机截图。已测试首次进入、离线模型与图表渲染，热榜和 AI 流式响应使用模拟数据。未验证 Apple 签名、真机启动和原生网络请求。
+
+测试版可选用个人访问令牌连接 GitHub，仅在本次会话保留凭据。暂不支持设备码登录、Gist 同步或外链翻译，外部链接由系统打开。详见 [iOS 功能与限制](ios/README.md)。
+
+## 把安卓手机收藏同步到电脑
 
 1. **手机先上传**：打开「设置 → 加密同步 → 登录并授权 Gist」。若已登录，点「授权 Gist」。确认 GitHub 官网账号与权限，返回后点「检查云端」。首次创建独立同步口令（至少 12 个字符），等到显示「同步完成」。
 2. **电脑再合并**：右上角「手机同步」或 `Ctrl+Shift+S`，授权同一个 GitHub 账号，检查云端，输入相同口令。已有数据却显示 0 份时请先核对账号。每台设备各自创建一份密文，不要复制应用数据目录。
