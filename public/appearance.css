@@ -1,0 +1,188 @@
+/* The attribute always holds the effective scheme, including in system mode. */
+:root[data-xg-theme] {
+  --xga-paper:#fff; --xga-tint:#edf2ff; --xga-hot:#bf2445; --xga-blush:#ffedf1;
+  --xga-active:#293758; --xga-inverse:#fff;
+}
+:root[data-xg-theme=light] {color-scheme:light;}
+:root[data-xg-theme=dark] {
+  color-scheme:dark;
+  --xg-bg:#141923; --xg-ink:#eef3fc; --xg-muted:#b8c5db; --xg-line:#404d63;
+  --xg-soft:#242d3d; --xg-accent:#abc9ff;
+  --xga-paper:#1c2330; --xga-tint:#253959; --xga-hot:#ffa3b6; --xga-blush:#482939;
+  --xga-active:#d7e4ff; --xga-inverse:#182442;
+  --red:var(--xga-hot); --mut:var(--xg-muted); --bg:var(--xg-soft);
+  background:var(--xg-bg);
+}
+
+/* The old favorites and bookshelf styles apply their own media queries,
+   including to the shell and unrelated dialogs. Resolve both directions. */
+:root[data-xg-theme] :is(.favorites-page,#favoritePanel,#bookshelf-dialog) {
+  color-scheme:inherit;
+  --paper:var(--xga-paper); --surface:var(--xga-paper); --subtle:var(--xg-soft);
+  --ink:var(--xg-ink); --line:var(--xg-line); --hint:var(--xg-muted); --dim:var(--xg-muted);
+  --active:var(--xga-active); --inverse:var(--xga-inverse); --tint:var(--xga-tint);
+  --link:var(--xg-accent); --accent:var(--xga-hot); --danger:var(--xga-hot);
+}
+:root[data-xg-theme] body:has(.favorites-page),
+:root[data-xg-theme] body:has(.favorites-page) :is(header,aside) {
+  background:var(--xg-bg); color:var(--xg-ink); --bg:var(--xg-soft);
+}
+:root[data-xg-theme] body:has(.favorites-page) :is(#ghHome,.status),
+:root[data-xg-theme] body:has(.favorites-page) #query::placeholder {color:var(--xg-muted);}
+:root[data-xg-theme] body:has(.favorites-page) aside button.active,
+:root[data-xg-theme] .favorites-page .lab-actions [data-act=labPick][aria-pressed=true] {
+  color:var(--xga-hot); background:var(--xga-blush);
+}
+:root[data-xg-theme] #favoritePanel .primary {color:var(--xga-inverse);}
+:root[data-xg-theme] body > #guide {background:transparent; color:var(--xg-ink);}
+:root[data-xg-theme] body > #bookshelf-dialog {background:var(--paper); color:var(--ink);}
+:root[data-xg-theme=light] #bookshelf-dialog .xg-md th {background:#eef2ff; color:#364782;}
+:root[data-xg-theme=light] #bookshelf-dialog .xg-md tr:nth-child(even) {background:#f8f9fb; color:inherit;}
+:root[data-xg-theme=light] #bookshelf-dialog .xg-md :is(code,kbd) {background:#f0f2f6; color:inherit;}
+:root[data-xg-theme=light] #bookshelf-dialog .xg-md pre {background:#202839; color:#edf3ff;}
+:root[data-xg-theme] #bookshelf-dialog .xg-md pre code {background:none; color:inherit;}
+
+/* Shell, cards, project details, preferences and general-purpose dialogs. */
+:root[data-xg-theme=dark] :is(body,header,aside) {background:var(--xg-bg); color:var(--xg-ink);}
+:root[data-xg-theme=dark] body > dialog:not(#guide,#xgZoom,#favoritePanel,#xgit-reader,#bookshelf-dialog),
+:root[data-xg-theme=dark] :is(#guideCard,.gh-top,.ai textarea,.prefs select,#boardEditor textarea,#boardEditor input,#boardCode),
+:root[data-xg-theme=dark] #guideCard::before {background:var(--xga-paper); color:var(--xg-ink);}
+:root[data-xg-theme=dark] :is(hr,kbd,textarea,select,.panel input:not([type=range]),.actions,.lab-head,.lab-foot,.gh-top,
+  .gh-body input:not([type=checkbox]),.interest-body li,.interest-body .removed,.topic [data-act=dismiss],#syncPanel details) {
+  border-color:var(--xg-line);
+}
+:root[data-xg-theme=dark] :is(input,textarea)::placeholder {color:var(--xg-muted); opacity:1;}
+:root[data-xg-theme=dark] :is(kbd,aside small,.status,.meta,.batch-divider,.reading-modes button:not([aria-pressed=true]),
+  .tabs button:not(.sel,.board-add:hover),.interest-body small,.interest-body li button:not(:hover),.trend-source,.sync-link span),
+:root[data-xg-theme=dark] :is(#interests > summary span,#syncPanel small,
+  #boardPreview,#guide [data-close],#copyStatus,#ghTime,#ghOptions,#labLibrary small,.xg-interrupted,.xg-drawing),
+:root[data-xg-theme=dark][data-reading=both] .translated:not(:empty) + .source,
+:root[data-xg-theme=dark] .project-copy[data-pending]::before,
+:root[data-xg-theme=dark] .scroll .untranslated::before {color:var(--xg-muted);}
+:root[data-xg-theme=dark] :is(#ghHome,.project-copy,.notice-body p,.lab-intro p) {color:var(--xg-ink);}
+:root[data-xg-theme=dark] :is(.cover,.art img:only-child,.face,.meta img,.owner-mark,.prefs,.lab-evidence,#labLibrary) {
+  background-color:var(--xg-soft); color:var(--xg-ink);
+}
+:root[data-xg-theme=dark] .batch-divider::before,
+:root[data-xg-theme=dark] .batch-divider::after {background:var(--xg-line);}
+:root[data-xg-theme=dark] :is(#interests,.sync-link,.tabs .board-add) {border-color:var(--xg-line);}
+:root[data-xg-theme=dark] :is(#interests,#authorPreview > button:hover,.prefs .pill,#ghCode button,
+  .lab-evidence select,.lab-evidence button,#labLibrary [data-add-repo]) {background:var(--xga-paper);}
+:root[data-xg-theme=dark] :is(aside button.active,.lab-actions [aria-pressed=true],.lab-user,.tabs .board-add:hover,
+  .interest-body li button:hover) {background:var(--xga-blush); color:var(--xga-hot);}
+:root[data-xg-theme=dark] .ai {background:var(--xga-blush); color:var(--xg-ink);}
+:root[data-xg-theme=dark] .reading-modes [aria-pressed=true] {background:var(--xga-paper); color:var(--xga-hot);}
+:root[data-xg-theme=dark] :where(.primary,.primary:hover) {background:#ba2047; color:white;}
+:root[data-xg-theme=dark] :is(.topic,.lab-actions [data-act=labAsk],.lab-intro,.sync-link,.lab-library button,
+  #labLibrary button:not([data-add-repo]),#labStream[aria-pressed=true],#labItems button,#labFiles [data-code],#ghCode,header .pc-sync) {
+  background:var(--xga-tint); color:var(--xg-accent);
+}
+:root[data-xg-theme=dark] :is(.tabs .sel,.trend-tools [aria-pressed=true],.lab-library [aria-expanded=true],
+  #labLibrary button[aria-pressed=true],#labStop) {background:var(--xga-active); color:var(--xga-inverse);}
+:root[data-xg-theme=dark] :is(.topic button:hover,#labLibrary [data-add-repo]:hover) {background:var(--xg-soft);}
+:root[data-xg-theme=dark] :is(.topic [data-act=dismiss],.interest-body strong,.interest-body summary,.retry-translation,
+  #labAdd summary,.lab-evidence a,.lab-evidence summary,.lab-refs a,.gh-body a,#ghCode b,#androidUpdate a) {color:var(--xg-accent);}
+:root[data-xg-theme=dark] :is(.trend-gain b,.lab-actions [data-act=labOpen],#labStatus,#ghMsg,#labContinue) {color:var(--xga-hot);}
+:root[data-xg-theme=dark] .trend-gain {color:#8ce1bd;}
+:root[data-xg-theme=dark] .lab-evidence small {color:#ffd59a;}
+:root[data-xg-theme=dark] :is(#syncMessage,#labFiles [data-unpin],.fav-tags [data-state=using]) {background:#183d35; color:#9ee7c8;}
+:root[data-xg-theme=dark] #syncMessage.sync-error {background:var(--xga-blush); color:var(--xga-hot);}
+:root[data-xg-theme=dark] .fav-tags b {background:#48351f; color:#ffd69c;}
+:root[data-xg-theme=dark] .fav-tags [data-state=parked] {background:var(--xg-line); color:var(--xg-ink);}
+
+/* Reader and Markdown. Leave the actual image and diagram canvases alone. */
+:root[data-xg-theme=dark] body > #xgit-reader {
+  color-scheme:dark; background:var(--xg-bg); color:var(--xg-ink);
+  --xr-line:var(--xg-line); --xr-dim:var(--xg-muted); --xr-red:var(--xga-hot); --xr-surface:var(--xg-bg);
+}
+:root[data-xg-theme=dark] #xgit-reader::backdrop {background:var(--xg-bg);}
+:root[data-xg-theme=dark] #xgit-reader :is(.xr-card,.xr-bar,.xr-language,.xr-field,.xr-line-input) {
+  background:var(--xga-paper); border-color:var(--xg-line);
+}
+:root[data-xg-theme=dark] #xgit-reader :is(.xr-summary,.xr-bar .xr-btn,.xr-tabs .xr-btn,[data-xbi=both] .xbi-en) {color:var(--xg-muted);}
+:root[data-xg-theme=dark] #xgit-reader [data-xbi=both] .xbi-zh {color:var(--xg-ink); border-inline-start-color:#975069;}
+:root[data-xg-theme=dark] #xgit-reader :is(.xr-tabs,.xr-soft,.xr-wide) {background:var(--xg-soft); color:var(--xg-ink);}
+:root[data-xg-theme=dark] #xgit-reader :is(.xr-tabs .xr-btn[aria-pressed=true],.xr-pick[aria-pressed=true],.xr-compare) {
+  background:var(--xga-blush); color:var(--xga-hot);
+}
+:root[data-xg-theme=dark] #xgit-reader .xr-primary {background:#ba2047; color:white;}
+:root[data-xg-theme=dark] #xgit-reader .xr-starred {background:#48351f; color:#ffd69c;}
+:root[data-xg-theme=dark] #xgit-reader :is(.xr-success,.xr-state) {background:#183d35; color:#9ee7c8;}
+:root[data-xg-theme=dark] #xgit-reader .xr-closed {background:#3e3055; color:#e1c5ff;}
+:root[data-xg-theme=dark] #xgit-reader .xr-error {color:var(--xga-hot);}
+:root[data-xg-theme=dark] #xgit-reader :is(.xr-link,.xr-tree-entry,.xr-release > summary) {color:var(--xg-accent);}
+:root[data-xg-theme=dark] :is(.xg-md,.xg-entries,.xg-tools button[aria-pressed=true]) {color:var(--xg-ink);}
+:root[data-xg-theme=dark] :is(.xg-md a,.xg-md th) {color:var(--xg-accent);}
+:root[data-xg-theme=dark] :is(.xg-md th,.xg-md tr:nth-child(even),.xg-md code:not(pre > code),.xg-md kbd,.xg-tools,.xg-entries) {background:var(--xg-soft);}
+:root[data-xg-theme=dark] :is(.xg-md td,.xg-md th,.xg-md blockquote,.xg-entries,.xg-tools,.xg-diagram) {border-color:var(--xg-line);}
+:root[data-xg-theme=dark] :is(.xg-md blockquote,.xg-tools b,.xg-tools button,.xg-entries small,#xgit-reader .xg-entries small) {color:var(--xg-muted);}
+:root[data-xg-theme=dark] .xg-tools button[aria-pressed=true] {background:var(--xga-paper); color:var(--xg-ink);}
+:root[data-xg-theme=dark] :is(.xg-entries a,#xgit-reader .xg-entries a):not([data-kind=try]) {
+  border-color:var(--xg-line); background:var(--xga-paper); color:var(--xg-accent);
+}
+
+/* Local appearance choices. Rows reflow instead of shrinking the touch targets. */
+.xg2.xga-settings {max-width:720px; margin:12px 0 18px; padding:14px; border-radius:16px; border:1px solid var(--xg-line);}
+.xga-settings .xga-row {display:flex; flex-wrap:wrap; align-items:center; gap:6px 16px; margin:12px 0;}
+.xga-row > span {flex:0 0 68px; font-weight:550;}
+.xga-options {display:grid; flex:1 1 240px; min-width:0; gap:5px; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr);}
+.xg2.xga-settings .xga-options button {min-height:42px; border-radius:12px; padding:6px 2px; line-height:1.35;}
+.xga-sample {font-size:var(--xg-reader-size); line-height:1.65; padding-top:12px; border-top:1px solid var(--xg-line);}
+@media (max-width:420px) {
+  .xg2.xga-settings {padding:10px;}
+  .xg2.xga-settings .xga-options button {font-size:13px;}
+}
+
+/* Compact and list modes alter only feed cards, never the image viewer. */
+:root[data-xg-layout=compact] #feed .feed-group {column-gap:10px;}
+:root[data-xg-layout=compact] #feed article {margin-bottom:14px;}
+:root[data-xg-layout=compact] #feed .cover {width:100%; height:clamp(96px,28vw,146px); border-radius:12px;}
+:root[data-xg-layout=compact] #feed h3 {font-size:15px; margin:6px 2px 4px;}
+:root[data-xg-layout=compact] #feed .project-copy {margin:0 2px 5px; font-size:14px; line-height:1.5;}
+:root[data-xg-layout=compact] #feed .lab-actions {margin:5px 0 0; gap:4px;}
+:root[data-xg-layout=compact] #feed .lab-actions button {min-height:36px; padding:6px 8px;}
+:root:is([data-xg-layout=compact],[data-xg-layout=list]) #feed .poster {font-size:0; gap:0;}
+:root:is([data-xg-layout=compact],[data-xg-layout=list]) #feed .poster svg {width:38px; height:38px; opacity:.55;}
+:root:is([data-xg-layout=compact],[data-xg-layout=list]) #feed .project-copy > div {-webkit-line-clamp:2;}
+:root[data-xg-layout=compact][data-reading=both] #feed .translated:not(:empty) + .source {-webkit-line-clamp:1;}
+
+:root[data-xg-layout=list] #feed .feed-group {display:block; max-width:1000px; margin-inline:auto;}
+:root[data-xg-layout=list] #feed article {
+  display:grid; grid-template-columns:clamp(108px,20vw,180px) minmax(0,1fr); gap:5px 14px;
+  border-bottom:1px solid var(--xg-line); padding-block:12px; margin:0 0 6px; align-items:start;
+}
+:root[data-xg-layout=list] #feed article > * {grid-column:2; min-width:0; margin:0;}
+:root[data-xg-layout=list] #feed .cover {grid-column:1; grid-row:1 / span 4; height:124px; width:100%; border-radius:12px;}
+:root[data-xg-layout=list] #feed .cover .repo {left:7px; bottom:7px; max-width:calc(100% - 14px); font-size:13px;}
+:root[data-xg-layout=list] #feed .cover .tag {right:5px; top:5px; font-size:12px; padding-inline:6px;}
+:root[data-xg-layout=list] #feed .cover .dots {left:4px; top:4px;}
+:root[data-xg-layout=list] #feed .cover:has(.poster:only-child) .poster {justify-content:center; padding:0;}
+:root[data-xg-layout=list] #feed .trend-gain {flex-wrap:wrap; gap:4px; overflow-wrap:anywhere;}
+:root[data-xg-layout=list] #feed .project-copy {font-size:14px;}
+@media (max-width:570px) {
+  :root[data-xg-layout=list] #feed article {grid-template-columns:clamp(76px,25vw,108px) minmax(0,1fr); column-gap:9px;}
+  :root[data-xg-layout=list] #feed .cover {grid-row:1 / span 2; height:90px;}
+  :root[data-xg-layout=list] #feed .cover:is(:hover,:focus-within) .tag {visibility:hidden;}
+  :root[data-xg-layout=list] #feed article > :is(.fav-card,.meta,.lab-actions) {grid-column:1 / -1;}
+}
+
+/* Typography stops at the document boundary, not source lines, controls or Q&A. */
+#xgit-reader .xr-copy :is(.xg-md,.xr-plain),
+#bookshelf-dialog .xb-copy :is(.xg-md,.xb-plain) {font-size:var(--xg-reader-size,16px); line-height:1.72;}
+#xgit-reader .xr-copy .xg-md table,#bookshelf-dialog .xb-copy .xg-md table {font-size:.94em;}
+.xga-nav {display:flex; align-items:center; gap:3px; flex:none;}
+:is(#xgit-reader,#bookshelf-dialog) .xga-nav :is(.xga-toc,.xga-top) {
+  margin:0; min-height:42px; padding:6px; border-radius:12px; border:0; font:600 14px/1.4 system-ui,sans-serif;
+  background:var(--xg-soft); color:var(--xg-accent); cursor:pointer; touch-action:manipulation;
+}
+:is(#xgit-reader,#bookshelf-dialog) .xga-nav .xga-toc {width:65px; min-width:0;}
+:is(#xgit-reader,#bookshelf-dialog) .xga-nav .xga-top {min-width:42px; font-size:19px; gap:4px;}
+@media (min-width:460px) {
+  .xga-top::after {content:'顶部'; font-size:14px;}
+}
+@media (max-width:420px) {
+  #bookshelf-dialog .xb-bar,#xgit-reader .xr-bar {gap:2px; padding-inline:6px;}
+  #bookshelf-dialog .xb-bar button,#xgit-reader .xr-bar .xr-btn {padding-inline:6px;}
+  #bookshelf-dialog .xb-title {min-width:0; padding:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  :is(#xgit-reader,#bookshelf-dialog) .xga-nav .xga-toc {width:56px; padding-inline:2px;}
+}

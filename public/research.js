@@ -55,7 +55,10 @@
         throw Error('响应异常');
       }
       let text = '';
-      const limit = json ? 5000000 : preview ? 768000 : 210000;
+      // The anonymous README endpoint can return either a metadata envelope or
+      // plain Markdown. Only the JSON envelope needs room for base64 overhead.
+      const readmeJson = json==='readme' && /^application\/(?:vnd\.github\+)?json\b/i.test(res.headers.get('content-type'));
+      const limit = readmeJson ? 1600000 : json===true ? 5000000 : preview ? 768000 : 210000;
       let truncated=false;
       if (res.body?.getReader && typeof TextDecoder !== 'undefined') {
         const reader = res.body.getReader(), decoder = new TextDecoder();
@@ -69,9 +72,11 @@
         if (bytes >= limit) { truncated=true; reader.cancel().catch(() => {}); }
         text += decoder.decode();
       } else { text = (await res.text()).slice(0, limit); truncated=text.length===limit; }
-      if (json) return JSON.parse(text);
+      if (readmeJson) return {...decodeReadme(JSON.parse(text)),source:'raw'};
+      if (json===true) return JSON.parse(text);
       if (preview && !text.includes('\0')) return {text,truncated};
       if (url.endsWith('/readme') && /^\s*\{/.test(text) && /"(?:content|download_url|encoding)"\s*:/.test(text)) throw Error('响应异常');
+      if (json==='readme') return {text:checkText(text),path:'',source:'raw'};
       return checkText(text);
     } catch (e) {
       if (controller.signal.aborted) throw Error('超时');
@@ -158,7 +163,7 @@
     return {text,path:readmePath(data.path)?data.path:'',source:'api'};
   }
   async function resolveReadme(id,store,deadline,refresh,branch) {
-    const account=globalThis.xgitAccount, signed=!!account?.user?.();
+    const account=store.anonymous?null:globalThis.xgitAccount, signed=!!account?.user?.();
     const {read,put}=store;
     const cached=read('readme'), savedPath=read('readme-path');
     const fromCache=()=>({text:cached,path:readmePath(savedPath)?savedPath:'',source:'cache'});
@@ -202,21 +207,22 @@
         }));
       }));
     }
-    const probes=[discover(),request(`https://api.github.com/repos/${id}/readme`,deadline)
-      .then(text=>({text,path:'',source:'raw'})),raw('README.rst'),raw('README.MD'),raw('README')];
+    const probes=[discover(),request(`https://api.github.com/repos/${id}/readme`,deadline,'readme'),
+      raw('README.rst'),raw('README.MD'),raw('README')];
     if(typeof branch==='string' && /^[\w-]{1,80}$/.test(branch) && branch!=='HEAD')probes.push(raw('README.md',branch));
     try {return remember(await Promise.any(probes));} catch(e) {
       if(e.errors?.some(x=>x.message==='访问受限'))throw Error('访问受限');
       throw error;
     }
   }
-  async function readme(id) {
+  async function readmeDocument(id) {
     if(!validRepo(id))throw Error('仓库名无效');
     const store=materials(id,false);
     const result=await resolveReadme(id,store,Date.now()+12000,false);
     if(store.epoch===generation && result.source!=='cache')save();
-    return result.text;
+    return result;
   }
+  async function readme(id) {return (await readmeDocument(id)).text;}
   const needsCode=q=>/架构|实现|源码|源代码|代码|实现原理|原理|模块|调用链|技术路线|技术栈|引擎|进程|线程|管线|渲染|调度|并发|依赖关系|目录结构|硬件|固件|原理图|电路|接线|引脚|驱动|脚本|architecture|pipeline|thread|rendering|source code|internals|implementation|how .*works|\b(?:engine|gpio|i2c|firmware|schematic|hardware|pinout)\b|\.dart\b/i.test(q);
   const uses = /use[ _-]?cases?|when to use|applications?\b|scenarios?|best for|ideal for|who (?:is|uses)|suitable for|适用|场景|用途|用例|应用领域/i;
   const features = /capabilit|features?|what (?:is|it does)|why |introduction|overview|highlights|功能|特点|能力|介绍|概述/i;
@@ -416,12 +422,12 @@
 
   // Only reuse literal paths inside this same public repository, never a linked host,
   // arbitrary query string, or embedded data. Always build a fresh HEAD raw URL.
-  function localLinks(md,id,hardware) {
-    const paths=[];
+  function localLinks(md,id,hardware,readmePath='') {
+    const paths=[],dir=readmePath.slice(0,readmePath.lastIndexOf('/')+1);
     for(const [,target] of md.matchAll(/\]\(([^)\s#?]{1,360})(?:#[^)]*)?\)/g)) {
       const gh=target.match(/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/(tree|blob)\/[\w.-]+\/(.+)$/i);
       if(gh && gh[1].toLowerCase()!==id.toLowerCase())continue;
-      const path=(gh?gh[3]:target.replace(/^\.\//,'')).replace(/\/$/,'');
+      const path=(gh?gh[3]:dir+target.replace(/^\.\//,'')).replace(/\/$/,'');
       if(!safeCandidate(path))continue;
       if(kind(path)>=0)paths.push(path);
       else if(hardware && (gh?.[2]==='tree'||!gh&&!path.split('/').pop().includes('.')) && component.test(path))paths.push(path+'/README.md');
@@ -430,7 +436,7 @@
     return paths;
   }
 
-  async function load(id, {question = '', deep = false, info, refresh = false, selected = [], prior, fallbackDocs = false} = {}) {
+  async function load(id, {question = '', deep = false, info, refresh = false, selected = [], prior, fallbackDocs = false, anonymous = false} = {}) {
     const out = {id, desc: '', language: '', topics: [], readme: '', files: [], issues: []};
     if (!validRepo(id)) {
       return {...out, id: '', issues: ['仓库名无效']};
@@ -438,7 +444,10 @@
     const pins=[...new Set(selected.filter(selectable))].slice(0,4);
     const technical=deep && (needsCode(question)||pins.length>0);
     const flutter=id.toLowerCase()==='flutter/flutter';
-    const store=materials(id,refresh), {read,put,epoch}=store;
+    // Standalone research cards neither inherit account material or dialogue
+    // context nor clear the reader's source cache when a card is refreshed.
+    if (anonymous) prior=null;
+    const store=anonymous?{anonymous:true,read:()=>undefined,put:()=>{}}:materials(id,refresh), {read,put,epoch}=store;
     const deadline = Date.now() + (deep ? 20500 : fallbackDocs ? 15500 : 10500);
     const api = `https://api.github.com/repos/${id}`;
     const score = relevance(String(question).slice(0, 1500));
@@ -480,7 +489,7 @@
       hardware ||= prior.hardware;
     } else if (deep || (!out.readme&&fallbackDocs)) {
       const docsOnly=!deep;
-      const account=globalThis.xgitAccount, signed=!!account?.user?.();
+      const account=anonymous?null:globalThis.xgitAccount, signed=!!account?.user?.();
       const treeKey=signed?'tree3-api':'tree3';
       const vst=airwindows(id)&&(!out.readme||out.readmePath===vstGuide);
       let paths = vst?vstSample:read(treeKey)?.split('\n');
@@ -510,7 +519,7 @@
         out.issues.push(`目录未读到（${treeError||'目录为空'}），尝试文件直链`);
       }
       hardware ||= !flutter && !!paths?.some(p=>board.test(p)||/^(hardware|firmware|原理图|固件|硬件)\//i.test(p));
-      const links=localLinks(md,id,hardware);
+      const links=localLinks(md,id,hardware,out.readmePath);
       const groups=candidates([...(paths || []),...links].filter(p=>p!==out.readmePath),md,out.language,id.split('/')[1].replace(/-/g,'_'),score,hardware,question);
       if(vst)groups.forEach((group,k)=>groups[k]=group.filter(path=>vstSample.includes(path)));
       if(flutter) {
@@ -600,5 +609,5 @@
     return out;
   }
 
-  globalThis.xgitResearch = {load, clear, file, list, selectable, needsCode, readme};
+  globalThis.xgitResearch = {load, clear, file, list, selectable, needsCode, readme, readmeDocument, isReadmePath:readmePath};
 })();

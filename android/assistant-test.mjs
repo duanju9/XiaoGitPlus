@@ -1,0 +1,54 @@
+import {fixture,build} from './suite-fixture.mjs';
+import assert from 'node:assert/strict';
+const init=()=>{
+  const extra={'test/other':{id:'test/other',title:'第二个工具',desc:'Android music player',lang:'Kotlin',imgs:[],topics:['music'],stars:4}};
+  localStorage.xgit=JSON.stringify({ack:1,save:['test/core','test/other','test/muted'],hide:['test/muted'],
+    extra,personal:false,recording:false,reading:'original',prompt:'private-prompt',comments:{'test/core':['not-in-dashboard']}});
+  localStorage['xgit.trials.v1']=JSON.stringify({v:1,items:[{id:'test/core',status:'trying',platform:'web',checks:[],result:'private-trial',at:1}]});
+  localStorage['xgit.releases.v1']=JSON.stringify({v:1,repos:[{repo:'test/other',checkedAt:Date.now(),entries:[
+    {id:5,name:'v1',tag:'v1',publishedAt:new Date().toISOString(),read:false}]}]});
+};
+await fixture(async({p,click,nav,calls})=>{
+  const root=p.locator('#xgit-assistant'),input=root.getByLabel('本机找项目');
+  const action=key=>click(`#xgit-assistant [data-assist=${key}]`);
+  const find=async q=>{await input.fill(q);await action('find');};
+  const open=()=>click('[data-act=assistant]');
+  await p.waitForSelector('#assistantStart [data-act=assistant]');
+  const count=calls.length;await open();
+  assert.match(await root.innerText(),/未读 1/);assert.match(await root.innerText(),/试用中 · test\/core/);
+  assert.doesNotMatch(await root.innerText(),/private-|not-in-dashboard|test\/muted/);
+  assert.ok(await root.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await p.screenshot({path:build+'/assistant.png'});
+  await find('帮我找之前收藏的音乐工具');assert.match(await root.innerText(),/test\/core/);
+  assert.equal(await p.evaluate(()=>xgitBack()),true);await root.waitFor({state:'detached'});await open();
+  await find('帮我找一个音乐工具');assert.match(await root.innerText(),/匹配 2 个/);
+  await root.locator('summary').click();assert.equal(await root.getByLabel('联网搜索词').inputValue(),'music');
+  assert.equal(calls.length,count);
+  await root.locator('[data-assist=pick]').first().click();await root.locator('[data-assist=pick]').nth(1).click();
+  await action('compare');assert.equal(await p.locator('#labItems button').count(),2);
+  assert.equal(await p.inputValue('#labInput'),'');assert.equal(await p.locator('#labChat>*').count(),0);
+  await click('#labClose');await open();assert.equal(await root.locator('[data-assist=remove]').count(),0);
+  await action('resume');await action('trial');await p.waitForSelector('#xgit-trials[open]');
+  assert.equal(await p.inputValue('#xgit-trials textarea:not([readonly])'),'private-trial');await p.evaluate(()=>xgitBack());
+  await open();await action('brief');await p.waitForSelector('#xgit-briefing[open]');await p.evaluate(()=>xgitBack());
+  await open();await find('https://github.com@outside.example/a/b');assert.match(await root.innerText(),/公开仓库主页/);
+  await find('TEST/MUTED');assert.match(await root.innerText(),/屏蔽/);
+  await find('sk-mocktestkey');assert.match(await root.innerText(),/敏感/);
+  await find('https://github.com/test/new.git');assert.match(await root.innerText(),/test\/new/);
+  await action('study');await p.waitForSelector('#xgit-reports[open]');await p.evaluate(()=>xgitBack());
+  assert.equal(calls.length,count);
+  await p.emulateMedia({colorScheme:'dark'});await open();await find('test/new');
+  await p.screenshot({path:build+'/assistant-steps.png'});await action('subscribe');
+  assert.equal(await p.inputValue('#releaseBox input'),'test/new');assert.equal(calls.filter(u=>u.includes('/releases')).length,0);
+  await open();await find('本机小记');await action('library');await p.waitForSelector('#xg-knowledge[open]');
+  assert.equal(await p.inputValue('#xg-knowledge input[type=search]'),'本机小记');await p.evaluate(()=>xgitBack());
+  await nav('发现');await open();await find('安卓翻译');await root.locator('summary').click();
+  assert.equal(await root.getByLabel('联网搜索词').inputValue(),'android translation');
+  await root.getByLabel('联网搜索词').fill('github_pat_synthetic');await action('remote');
+  assert.match(await root.innerText(),/普通公开关键词/);
+  await root.getByLabel('联网搜索词').fill('android translation');
+  await action('remote');await p.waitForFunction(()=>document.querySelector('#query').value==='android translation');
+  assert.ok(calls.every(u=>!/(?:private-|mocktestkey|outside\.example|not-in-dashboard|github_pat_synthetic)/.test(decodeURIComponent(u))));
+  assert.equal(await p.evaluate(()=>JSON.parse(localStorage.xgit).recording),false);
+  console.log('PASS: local assistant, discovery, privacy, muted projects, handoff to knowledge, research, trials, comparison and explicit search');
+},{init,width:320});

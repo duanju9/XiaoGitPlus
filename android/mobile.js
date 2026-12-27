@@ -59,6 +59,12 @@ document.addEventListener("input", e => {
 });
 window.xgitBack = () => {
   const zoom=document.querySelector('#xgZoom[open]');if(zoom){zoom.close();return true;}
+  const local=[...document.querySelectorAll('dialog.xg2[open]')].pop();
+  if(local){
+    if(local.dispatchEvent(new Event('cancel',{cancelable:true})))local.close();
+    return true;
+  }
+  const book=document.querySelector('#bookshelf-dialog[open]');if(book){book.close();return true;}
   if (window.xgitAccount?.back()) return true;
   if (window.xgitReader?.isOpen()) { window.xgitReader.back(); return true; }
   const open = [...document.querySelectorAll('dialog[open]')].reverse();

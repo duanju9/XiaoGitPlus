@@ -1,6 +1,6 @@
 """Stage the desktop app, optionally pack the verified official Windows x64 runtime."""
 from pathlib import Path
-import argparse, hashlib, json, shutil, struct, tempfile, zipfile
+import argparse, hashlib, json, re, shutil, struct, tempfile, zipfile
 
 src = Path(__file__).resolve().parent
 root = src.parent
@@ -20,7 +20,7 @@ for name in ['package.json','main.cjs','github.cjs','preload.cjs','services.cjs'
     shutil.copyfile(src/name, app/name)
 shutil.copyfile(root/'github.mjs', app/'github.mjs')
 shutil.copyfile(root/'LICENSE', app/'LICENSE.txt')
-for name in ['account.js','app.js','data.json','extras.css','format.js','immersive.js','reader.css','reader.js','research.js','style.css','sync.js']:
+for name in ['account.js','app.js','bookshelf.css','bookshelf.js','data.json','extras.css','favorites.css','favorites.js','format.js','immersive.js','inbox.js','reader.css','reader.js','releases.js','research.js','style.css','sync.js']:
     shutil.copyfile(root/'public'/name, assets/name)
 for name in ['desktop.css','desktop.js']:
     shutil.copyfile(src/name,assets/name)
@@ -34,6 +34,8 @@ for lib in ['entities','linkify-it','mdurl','argparse','uc.micro','punycode.js']
     for license in (root/'node_modules'/lib).glob('LICENSE*'):
         shutil.copyfile(license,app/(lib+'-'+license.name))
 html=(root/'public/index.html').read_text(encoding='utf-8')
+for name in re.findall(r'(?:href|src)="/([a-z]+\.(?:css|js))" data-suite',html):
+    shutil.copyfile(root/'public'/name,assets/name)
 assert html.count('src="/app.js"')==1
 html=html.replace('src="/app.js"','src="/desktop.js"').replace('</head>','<link rel="stylesheet" href="/desktop.css"></head>')
 html=html.replace(' onclick="event.preventDefault()"','').replace('小Git书由 bigww41 维护','本版由 duanju9 基于 bigww41 的小Git书开发').replace('bigww41/xiaogit/issues/new','duanju9/XiaoGitPlus/issues/new')

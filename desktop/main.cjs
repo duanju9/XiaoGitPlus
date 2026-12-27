@@ -75,7 +75,7 @@ async function boot(){
     {label:'编辑',submenu:[{role:'undo',label:'撤销'},{role:'redo',label:'重做'},{type:'separator'},
       {role:'cut',label:'剪切'},{role:'copy',label:'复制'},{role:'paste',label:'粘贴'},{role:'selectAll',label:'全选'}]},
     {label:'视图',submenu:[{label:'放大',role:'zoomIn'},{label:'缩小',role:'zoomOut'},{label:'实际大小',role:'resetZoom'},{label:'全屏',role:'togglefullscreen'}]},
-    {label:'帮助',submenu:[{label:'下载与版本说明',click:()=>openLink('https://github.com/duanju9/XiaoGitPlus/releases/latest')}]}]));
+    {label:'帮助',submenu:[{label:'各平台下载与版本说明',click:()=>openLink('https://github.com/duanju9/XiaoGitPlus#readme')}]}]));
   win.once('ready-to-show',()=>win.show());
   await win.loadURL(home);
 }

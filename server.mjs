@@ -51,6 +51,12 @@ const files = {
   "/style.css": "public/style.css",
   "/reader.css": "public/reader.css",
   "/extras.css": "public/extras.css",
+  "/favorites.css": "public/favorites.css",
+  "/favorites.js": "public/favorites.js",
+  "/bookshelf.css": "public/bookshelf.css",
+  "/bookshelf.js": "public/bookshelf.js",
+  "/releases.js": "public/releases.js",
+  "/inbox.js": "public/inbox.js",
   "/research.js": "public/research.js",
   "/account.js": "public/account.js",
   "/reader.js": "public/reader.js",
@@ -62,6 +68,8 @@ const files = {
   "/data.json": "public/data.json",
   "/icons.js": "node_modules/lucide/dist/umd/lucide.min.js",
 };
+for (const [,name] of fs.readFileSync(files['/'],'utf8').matchAll(/(?:href|src)="\/([a-z]+\.(?:css|js))" data-suite/g))
+  files['/'+name] = 'public/'+name;
 http
   .createServer(async (req, res) => {
     const send = (data, status = 200) => {
@@ -137,8 +145,9 @@ http
         const j = await r.json();
         return send({
           text: j.choices[0].message.content,
+          finish: j.choices[0].finish_reason,
           model: j.model,
-          tokens: j.usage.total_tokens,
+          tokens: j.usage?.total_tokens,
           reasoning: !!j.choices[0].message.reasoning_content,
         });
       }

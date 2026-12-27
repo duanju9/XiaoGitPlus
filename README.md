@@ -6,7 +6,8 @@ XiaoGitPlus is an open-source GitHub reader for Android and Windows. The experim
 
 | 下载 | 使用方式 |
 | --- | --- |
-| **[Android 8.0+ · 1.1.13 APK](https://github.com/duanju9/XiaoGitPlus/releases/download/v1.1.13/XiaoGit-1.1.13.apk)** | 同签名旧版可覆盖升级，无需卸载。建议更新 Android System WebView。[校验值](https://github.com/duanju9/XiaoGitPlus/releases/download/v1.1.13/SHA256SUMS.txt) |
+| **[Android 8.0+ · 1.1.13 正式版 APK](https://github.com/duanju9/XiaoGitPlus/releases/download/v1.1.13/XiaoGit-1.1.13.apk)** | 日常使用推荐。未安装 2.0.0 预览版的同签名旧版可覆盖升级，无需卸载。建议更新 Android System WebView。[校验值](https://github.com/duanju9/XiaoGitPlus/releases/download/v1.1.13/SHA256SUMS.txt) |
+| **[Android 8.0+ · 2.0.0 预览版 1](https://github.com/duanju9/XiaoGitPlus/releases/tag/v2.0.0-preview.1)** | 体验开源助手、知识库和加密迁移。[下载 APK](https://github.com/duanju9/XiaoGitPlus/releases/download/v2.0.0-preview.1/XiaoGit-2.0.0.apk) · [校验值](https://github.com/duanju9/XiaoGitPlus/releases/download/v2.0.0-preview.1/SHA256SUMS.txt)。**先备份，不能直接覆盖降回 1.x。** |
 | **[Windows 10 / 11 x64 · 1.1.6 ZIP](https://github.com/duanju9/XiaoGitPlus/releases/download/v1.1.6/XiaoGit-1.1.6-Windows-x64.zip)** | 右键「全部解压」，双击 `XiaoGit.exe`，不需要安装 Node.js。不要只复制 EXE。[校验值](https://github.com/duanju9/XiaoGitPlus/releases/download/v1.1.6/SHA256SUMS.txt) |
 | **[iPhone / iPad · 1.1.13 测试版](https://github.com/duanju9/XiaoGitPlus/releases/tag/v1.1.13-ios.1)** | iOS / iPadOS 16.4+。建议下载 [Xcode 工程](https://github.com/duanju9/XiaoGitPlus/releases/download/v1.1.13-ios.1/XiaoGitPlus-1.1.13-Xcode.zip)，按[签名指南](ios/README.md)在 Mac 上安装。[未签名 IPA](https://github.com/duanju9/XiaoGitPlus/releases/download/v1.1.13-ios.1/XiaoGitPlus-1.1.13-iOS-unsigned.ipa) **不能直接安装**。[校验值](https://github.com/duanju9/XiaoGitPlus/releases/download/v1.1.13-ios.1/SHA256SUMS.txt) |
 
@@ -53,6 +54,20 @@ XiaoGitPlus is an open-source GitHub reader for Android and Windows. The experim
 ![桌面版发现页，右上角可打开手机同步](docs/desktop/discover.png)
 
 *桌面界面截图：使用同版 Electron 在 Linux ARM64 测试环境渲染，关闭外部图片。并非 Windows 实机截图。*
+
+## Android 2.0.0 预览版 1
+
+**从「发现 → 开源助手」开始。** 例如输入「帮我找收藏的安卓音乐工具」，按关键词和别名查找本机项目，也可以粘贴公开仓库链接。选好项目后，点「查看下一步」：
+
+1. **先判断是否合适**：查看带来源编号的研究卡，核对平台、部署、维护和许可。可选 2–4 个项目准备对比。本机查找不用模型，AI 分析需确认发送，可能计费。
+2. **动手试用并记录**：按目标平台检查环境，在清单里记录结果。助手不执行安装。可在知识库查找笔记、研究卡、试用记录和收藏备注。
+3. **回来继续看**：在「收藏」中分组、保存离线文档、手动检查订阅、查看近七天周报和发布说明差异。设置中可调推荐偏好、深色模式、布局和字号。
+
+基础 JSON 备份和 Markdown 导出是明文。跨设备请使用「设置 → 跨设备 · 加密迁移」，自选资料并先预览，冲突保留接收端记录。离线进度单独迁移，不包含原文。手动迁移与下文的 Gist 同步相互独立。
+
+**安装须知**：本次为 Android 预览版（应用内版本 2.0.0，版本码 25），不替代 1.1.13 正式版。已通过离线回归和从 1.1.14 开始的模拟升级，尚未做 Android 真机覆盖安装。建议先在备用设备试用；同包名不能并存，安装后通常不能直接覆盖降回 1.x。请先另存重要资料，遇到签名冲突不要卸载旧版。Windows 和 iOS 下载版本不变。
+
+[使用与构建](android/README.md) · [分阶段更新记录](android/CHANGELOG-local.md) · [数据与隐私](NOTICE.md)
 
 ## Android 1.1.13 更新记录
 

@@ -75,6 +75,10 @@ try{
   }else{
   const A=await phone('a',{save:['org/base'],history:['outside/other'],reading:'zh',pins:['robot'],weights:[10,20,70],boards:[{name:'硬件榜',query:'gpio',wish:'never-sync-this',days:7,stars:50,popularity:60,lang:'C',boost:[]}],extra:{'outside/other':{id:'outside/other',title:'Other project',desc:'公开项目简介',stars:2,imgs:[],topics:[]}}});
   const B=await phone('b',{like:['org/base'],save:['another/project'],reading:'both'});
+  await click(A,'aside [data-nav="收藏"]');await click(A,'.fav-card');await A.fill('#favNote','never-upload-note');
+  await A.fill('#favName','never-upload-group');await click(A,'[data-create]');await click(A,'#favoritePanel [data-submit]');
+  const annotations=await A.evaluate(()=>localStorage.getItem(xgitFavorites.key));
+  assert.match(annotations,/never-upload-note/);assert.doesNotMatch(JSON.stringify(await read(A)),/never-upload/);
   assert.equal(calls,0);await open(A);await click(A,'#syncCheck');await msg(A,'需要 GitHub');
   await click(A,'#syncAuth');await click(A,'#ghConnect');await A.locator('#ghCode b').waitFor();await click(A,'#ghDismiss');scope=true;
   await check(A);await A.fill('#syncPass',pw);await A.fill('#syncRepeat','mismatch');await click(A,'#syncUnlock');await msg(A,'不一致');assert.equal(writes,0);
@@ -88,7 +92,7 @@ try{
   const material=await webcrypto.subtle.importKey('raw',Buffer.from(pw),'PBKDF2',false,['deriveKey']);
   const key=await webcrypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',iterations:600000,salt:Buffer.from(parts[1],'base64')},material,{name:'AES-GCM',length:256},false,['decrypt']);
   const payload=Buffer.from(await webcrypto.subtle.decrypt({name:'AES-GCM',iv:Buffer.from(parts[2],'base64'),additionalData:Buffer.from(`XGS1:${uid}:${device}:cloud`)},key,Buffer.from(parts[3],'base64'))).toString();
-  assert.match(payload,/secret-archive/);assert.doesNotMatch(payload,/never-sync-this|private model|recording|autoAI|secretKey|apiKey|correct-test-phrase/);
+  assert.match(payload,/secret-archive/);assert.doesNotMatch(payload,/never-upload|never-sync-this|private model|recording|autoAI|secretKey|apiKey|correct-test-phrase/);
   await open(B);await check(B);const before=writes;await unlock(B,'wrong-password-123');await msg(B,'不正确');assert.equal(writes,before);assert.deepEqual((await read(B)).save,['another/project']);
   await unlock(B);await msg(B,'同步完成');assert.equal(files.size,2);const b=await read(B);
   assert.deepEqual(new Set(b.save),new Set(['org/base','another/project']));assert.equal(b.reading,'zh');assert.deepEqual(b.weights,[10,20,70]);assert.deepEqual(b.pins,['robot']);assert.equal(b.boards[0].name,'硬件榜');assert.equal(b.recording,false);assert.equal(b.extra['outside/other'].title,'Other project');
@@ -98,6 +102,8 @@ try{
   await click(A,'#syncClose');await click(A,'aside [data-nav="收藏"]');await click(A,'#reading [data-reading=both]');await click(A,'[data-act=cloudSync]');
   await click(B,'aside [data-nav="收藏"]');await click(B,'article[data-id="org/base"] .source');await click(B,'dialog[open] [data-act="收藏"]');await click(B,'dialog[open] [data-act="关闭"]');await click(B,'[data-act=cloudSync]');await now(B);
   await now(A);assert.deepEqual((await read(A)).save,['another/project']);assert.equal((await read(A)).reading,'both');
+  assert.equal(await A.evaluate(()=>localStorage.getItem(xgitFavorites.key)),annotations);
+  assert.equal(await B.evaluate(()=>localStorage.getItem(xgitFavorites.key)),null);
   await now(B);assert.equal((await read(B)).reading,'both');assert.deepEqual((await read(B)).save,['another/project']);
   const count=writes;broken=true;await click(A,'#syncNow');await msg(A,'已损坏');assert.equal(writes,count);broken=false;
   await click(A,'#syncLock');assert.equal(await A.locator('#syncArchive').count(),0);uid='9876';await click(A,'#syncCheck');await msg(A,'另一个');assert.equal(writes,count);uid='12345';

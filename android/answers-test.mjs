@@ -40,7 +40,7 @@ try{
      request(id,action,base,body){
        if(action==='directory')return queueMicrotask(()=>xgitReply(id,200,encode({items:[]})));
        calls.push({id,action,body:JSON.parse(body)});
-       if(action==='chat')queueMicrotask(()=>xgitReply(id,200,encode({choices:[{message:{content:'普通回答成功'}}]})));
+       if(action==='chat')queueMicrotask(()=>xgitReply(id,200,encode({choices:[{message:{content:window.finish?'不能进入历史的截断内容':'普通回答成功'},finish_reason:window.finish}]})));
      }};
    window.emit=(text,id=calls.at(-1).id)=>{
      const b=new TextEncoder().encode(text);
@@ -77,8 +77,28 @@ try{
  await page.evaluate(()=>{emit(JSON.stringify({choices:[{message:{content:'服务端直接返回 JSON'}}]}));xgitReply(calls.at(-1).id,200,'')});await idle();
  assert.match(await page.innerText('#labChat'),/直接返回 JSON/);
  await send('异常中断');await page.evaluate(()=>{delta('只收到半条');xgitReply(calls.at(-1).id,200,'')});await idle();assert.match(await page.innerText('#labStatus'),/中断/);
- await click('#labStream');await send('普通模式');await idle();assert.equal(await page.evaluate(()=>calls.at(-1).body.stream),undefined);
- assert.match(await page.innerText('#labChat'),/普通回答成功/);
+  await click('#labStream');await send('普通模式');await idle();assert.equal(await page.evaluate(()=>calls.at(-1).body.stream),undefined);
+  assert.match(await page.innerText('#labChat'),/普通回答成功/);
+  await page.locator('[data-save-answer]').last().click();
+  await page.waitForSelector('#xg-knowledge[open]');
+  assert.match(await page.inputValue('#xg-knowledge [aria-label="正文"]'),/普通回答成功/);
+  assert.equal(await page.evaluate(()=>localStorage.getItem('xgit.knowledge.v1')),null);
+  await page.getByRole('button',{name:'保存笔记',exact:true}).click();
+  await page.selectOption('#xg-knowledge [aria-label="筛选来源"]','问答');
+  assert.match(await page.innerText('#xg-knowledge'),/普通回答成功/);
+  await page.evaluate(()=>xgitBack());assert.equal(await page.locator('#research[open]').count(),1);
+  console.log('PASS: only completed answers open an explicit local-only note draft, tag search and Android back');
+  for(const reason of ['length','content_filter']){
+    await page.evaluate(reason=>{window.finish=reason;},reason);
+    await send('普通模式截断测试');await idle();
+    assert.match(await page.innerText('#labStatus'),/未加入追问或同步/);
+    assert.doesNotMatch(await page.innerText('#labChat'),/不能进入历史的截断内容/);
+    const log=await page.evaluate(()=>JSON.parse(localStorage.xgit).logs.at(-1));
+    assert.match(log.task,/估算/);assert.ok(log.tokens>0);
+  }
+  await page.evaluate(()=>{delete window.finish;});await send('普通重试');await idle();
+  assert.doesNotMatch(await page.evaluate(()=>JSON.stringify(calls.at(-1))),/不能进入历史|普通模式截断测试/);
+  console.log('PASS: normal JSON completion guard, incomplete answers excluded from history and missing token usage estimated');
  await page.evaluate(()=>{const box=document.createElement('div');document.querySelector('#labChat').append(box);xgitDiagrams.paint(box,'```mermaid\nflowchart TD\nA[hello] --> B[test]\nclick A "https://invalid.example"\n```\n\n```mermaid\nsequenceDiagram\n  用户->>手机: 查看项目\n  手机-->>用户: 显示文档\n```',false);});
  await page.waitForSelector('.xg-diagram button[disabled]:text("未绘制")');await page.waitForFunction(()=>document.querySelectorAll('.xg-preview img').length===2);
  assert.equal(await page.locator('.xg-diagram svg,.xg-diagram iframe').count(),0);

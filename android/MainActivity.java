@@ -79,7 +79,7 @@ public final class MainActivity extends Activity {
                 Uri uri = request.getUrl();
                 if (uri.toString().startsWith(SITE + "/")) {
                     String path = uri.getPath();
-                    if (path != null && (TRANSLATION_ASSETS.contains(path) || path.matches("/(index[.]html|(style|reader|extras)[.]css|(icons|app|mobile|github|md|purify|format|research|account|reader|immersive|sync|stream|diagrams|diagram-worker)[.]js|data[.]json)"))) {
+                    if (path != null && (TRANSLATION_ASSETS.contains(path) || path.matches("/(index[.]html|(style|reader|extras|favorites|bookshelf|suite|appearance)[.]css|(icons|app|mobile|github|md|purify|format|research|account|reader|immersive|sync|stream|diagrams|diagram-worker|favorites|bookshelf|releases|inbox|backup|discovery|reports|trials|briefing|appearance|knowledge|transfer|assistant)[.]js|data[.]json)"))) {
                         String mime = path.endsWith(".html") ? "text/html" : path.endsWith(".css") ? "text/css" :
                             path.endsWith(".json") ? "application/json" : "text/javascript";
                         if (path.endsWith(".wasm")) mime="application/wasm";
@@ -103,6 +103,58 @@ public final class MainActivity extends Activity {
         root.addView(web, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
         setContentView(root);
         web.loadUrl(HOME);
+    }
+
+    // No storage permission or filesystem paths. Only the URI returned by the system
+    // chooser for this operation is used; no persistent access is requested.
+    private static final int DOCUMENT = 4850;
+    private int documentTicket;
+    private byte[] exportBytes;
+    private void chooseDocument(int ticket, String name, String text) {
+        if (isFinishing() || isDestroyed() || !HOME.equals(web.getUrl())) return;
+        if (ticket <= 0 || project != null || !hasWindowFocus() || documentTicket != 0 || name == null || text == null) {
+            documentReply(ticket,409,""); return;
+        }
+        boolean write = !name.isEmpty();
+        if (write ? !BackupFile.valid(name,text) : !text.isEmpty()) { documentReply(ticket,400,""); return; }
+        documentTicket=ticket;
+        exportBytes=write?utf(text):null;
+        Intent picker=new Intent(write?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT);
+        picker.addCategory(Intent.CATEGORY_OPENABLE);
+        picker.setType(!write?"*/*":name.endsWith(".md")?"text/markdown":"application/json");
+        if (write) picker.putExtra(Intent.EXTRA_TITLE,name);
+        try { startActivityForResult(picker,DOCUMENT); }
+        catch (RuntimeException e) { documentTicket=0; exportBytes=null; documentReply(ticket,503,""); }
+    }
+    @Override protected void onActivityResult(int code, int result, Intent data) {
+        super.onActivityResult(code,result,data);
+        if (code!=DOCUMENT || documentTicket==0) return;
+        final int ticket=documentTicket;
+        final byte[] bytes=exportBytes;
+        documentTicket=0; exportBytes=null;
+        Uri uri=data==null?null:data.getData();
+        if (result!=RESULT_OK || uri==null || !"content".equals(uri.getScheme())) { documentReply(ticket,499,""); return; }
+        network.execute(()->{
+            try {
+                if (bytes!=null) {
+                    try (OutputStream out=getContentResolver().openOutputStream(uri,"wt")) {
+                        if(out==null) throw new IOException();
+                        out.write(bytes);
+                    }
+                    documentReply(ticket,200,"");
+                } else {
+                    byte[] block;
+                    try (InputStream input=getContentResolver().openInputStream(uri)) { block=BackupFile.read(input); }
+                    documentReply(ticket,200,b64(block));
+                }
+            } catch (IOException | RuntimeException e) { documentReply(ticket,422,""); }
+        });
+    }
+    private void documentReply(int id, int code, String data) {
+        runOnUiThread(()->{
+            if (!isFinishing() && !isDestroyed() && HOME.equals(web.getUrl()))
+                web.evaluateJavascript("window.xgitDocumentReply?.("+id+","+code+",'"+data+"')",null);
+        });
     }
 
     // The JS caller can only copy a short GitHub-issued user code and launch a fixed HTTPS page.
@@ -199,6 +251,9 @@ public final class MainActivity extends Activity {
     }
 
     public final class Bridge {
+        @JavascriptInterface public void document(int ticket, String name, String text) {
+            runOnUiThread(()->chooseDocument(ticket,name,text));
+        }
         @JavascriptInterface public void previewResult(String ticket, String translations) {
             runOnUiThread(()->{
                 if (isDestroyed() || !HOME.equals(web.getUrl())) return;

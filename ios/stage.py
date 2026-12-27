@@ -1,5 +1,5 @@
 """Bundle read-only public assets for WKWebView; no Android project or signing keys required."""
-import base64, json, shutil, subprocess, sys
+import base64, json, re, shutil, subprocess, sys
 from pathlib import Path
 
 def replace(s,old,new):
@@ -9,7 +9,9 @@ def replace(s,old,new):
 def stage(web,tmp):
     web.mkdir(); (web/'model').mkdir()
     public=Path('public'); android=Path('android'); deps=Path('node_modules')
-    for filename in ['style.css','reader.css','extras.css','format.js','account.js','immersive.js','reader.js','research.js']:
+    for filename in re.findall(r'(?:href|src)="/([a-z]+\.(?:css|js))" data-suite',(public/'index.html').read_text()):
+        shutil.copy(public/filename,web)
+    for filename in ['style.css','reader.css','extras.css','favorites.css','favorites.js','bookshelf.css','bookshelf.js','releases.js','inbox.js','format.js','account.js','immersive.js','reader.js','research.js']:
         shutil.copy(public/filename,web)
     for lib,name in [('markdown-it/dist/browser/markdown-it.umd.min.js','md.js'),('dompurify/dist/purify.min.js','purify.js'),('lucide/dist/umd/lucide.min.js','icons.js')]:
         shutil.copy(deps/lib,web/name)

@@ -5,9 +5,15 @@ umask 077
 tools=${APK_TOOLS:-../.apk-tools}
 identity=${XGIT_SIGN_DIR:-$HOME/.local/share/xiaogit-signing}
 mkdir -p "$identity" .android-build
+if [[ -e "$identity/app.p12" || -e "$identity/password" ]]; then
+  if [[ ! -s "$identity/app.p12" || ! -s "$identity/password" ]]; then
+    printf 'Incomplete signing identity; restore the original pair before building.\n' >&2
+    exit 1
+  fi
+fi
 out=$(mktemp -d .android-build/build.XXXXXXXX)
 mkdir -p "$out"/{classes,assets,dex}
-cp public/{app.js,style.css,data.json} android/{mobile,offline,stream,diagrams,site-text}.js "$out/assets/"
+cp public/{app.js,style.css,data.json,favorites.js,favorites.css,bookshelf.js,bookshelf.css,releases.js,inbox.js} android/{mobile,offline,stream,diagrams,site-text}.js "$out/assets/"
 # We own the worker's message loop. Make ELK export its in-process layout adapter
 # instead of installing a second worker dispatcher (its probe uses typeof document).
 node_modules/.bin/esbuild android/diagram-worker.js --bundle --minify --platform=browser --define:document=null --target=chrome100 --outfile="$out/assets/diagram-worker.js"
@@ -23,10 +29,16 @@ cp github.mjs "$out/assets/github.js"
 cp node_modules/lucide/dist/umd/lucide.min.js "$out/assets/icons.js"
 cp LICENSE "$out/assets/LICENSE.txt"
 cp node_modules/lucide/LICENSE "$out/assets/lucide-LICENSE.txt"
-python3 - "$out" <<'PY'
-import sys
+version=$(python3 -c "from xml.etree import ElementTree as ET; print(ET.parse('android/AndroidManifest.xml').getroot().attrib['{http://schemas.android.com/apk/res/android}versionName'])")
+[[ "$version" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]]
+python3 - "$out" "$version" <<'PY'
+import re, shutil, sys
 from pathlib import Path
+version = sys.argv[2]
 html = Path('public/index.html').read_text().replace('src="/app.js"','src="/mobile.js"')
+for filename in re.findall(r'(?:href|src)="/([a-z]+\.(?:css|js))" data-suite',html):
+    shutil.copyfile(Path('public',filename), Path(sys.argv[1],'assets',filename))
+html = html.replace('<head>', '<head><meta name="xgit-android" content="'+version+'">')
 html = html.replace(' onclick="event.preventDefault()"', '').replace('href="/"', 'href="#"')
 html = html.replace('网页版由 GitHub Pages 托管。','此非官方 Android 版内置本地页面。')
 html = html.replace('<script src="/icons.js">', '<script src="/offline.js"></script><script src="/icons.js">')
@@ -51,13 +63,11 @@ with zipfile.ZipFile(out/'base.apk','a') as apk:
     apk.write(out/'dex/classes.dex', 'classes.dex', compress_type=zipfile.ZIP_DEFLATED)
 PY
 zipalign 4 "$out/base.apk" "$out/aligned.apk"
-if [[ ! -e "$identity/app.p12" ]]; then
-  if [[ ! -e "$identity/password" ]]; then
-    python3 -c 'import secrets,sys; open(sys.argv[1],"x").write(secrets.token_hex(32)+"\n")' "$identity/password"
-  fi
+if [[ ! -e "$identity/app.p12" && ! -e "$identity/password" ]]; then
+  python3 -c 'import secrets,sys; open(sys.argv[1],"x").write(secrets.token_hex(32)+"\n")' "$identity/password"
   keytool -genkeypair -keystore "$identity/app.p12" -storetype PKCS12 -storepass:file "$identity/password" -alias xiaogit -keyalg RSA -keysize 3072 -validity 10000 -dname 'CN=XiaoGit Local Edition'
 fi
-apk="$out/XiaoGit-1.1.13.apk"
+apk="$out/XiaoGit-$version.apk"
 apksigner sign --ks "$identity/app.p12" --ks-pass "file:$identity/password" --ks-key-alias xiaogit --out "$apk" "$out/aligned.apk"
 apksigner verify --verbose "$apk"
 zipalign -c 4 "$apk"

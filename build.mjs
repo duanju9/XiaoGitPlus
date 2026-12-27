@@ -11,8 +11,10 @@ globalThis.xiaogitStandalone = async url => {
 ${read("public/app.js")}
 `;
 const html = read("public/index.html")
-  .replace(/<link rel="stylesheet" href="\/(reader|extras)\.css" \/>/g,(_,n)=>'<style>'+read('public/'+n+'.css')+'</style>')
-  .replace(/<script src="\/(md|purify|format|account|research|reader|immersive|sync)\.js"><\/script>/g,(_,n)=>{
+  .replace(/<link rel="stylesheet" href="\/([a-z]+\.css)" data-suite \/>/g,(_,n)=>'<style>'+read('public/'+n)+'</style>')
+  .replace(/<script src="\/([a-z]+\.js)" data-suite><\/script>/g,(_,n)=>'<script>'+read('public/'+n).replaceAll('</script','<\\/script')+'</script>')
+  .replace(/<link rel="stylesheet" href="\/(reader|extras|favorites|bookshelf)\.css" \/>/g,(_,n)=>'<style>'+read('public/'+n+'.css')+'</style>')
+  .replace(/<script src="\/(md|purify|format|account|research|reader|immersive|sync|favorites|bookshelf|releases|inbox)\.js"><\/script>/g,(_,n)=>{
     const asset = n==='md'?'node_modules/markdown-it/dist/browser/markdown-it.umd.min.js':n==='purify'?'node_modules/dompurify/dist/purify.min.js':'public/'+n+'.js';
     return '<script>'+read(asset).replaceAll('</script','<\\/script')+'</script>';
   })

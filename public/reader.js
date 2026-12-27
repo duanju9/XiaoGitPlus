@@ -454,11 +454,15 @@
       const slot = box();
       body.append(slot);
       load(p, slot, async active => {
-        const text = await readme(p, active);
+        const source = await readme(p, active);
         if (active()) {
-          const page=markdown(text,repo);
-          const links=globalThis.xgitEntries?.entries(text,repo);
+          const {text,path}=source;
+          const page=markdown(text,repo,true,path);
+          const links=globalThis.xgitEntries?.entries(text,repo,path);
           if(links?.length)page.prepend(globalThis.xgitEntries.entryCard(links));
+          if(path && path!=='README.md')page.prepend(note('项目说明 · '+path));
+          const offline = globalThis.xgitBookshelf?.controls(repo, path, 'HEAD', source, true);
+          if (offline) page.prepend(offline);
           return page;
         }
       });
@@ -496,6 +500,8 @@
         if(!p.line&&/\.(mdx?|markdown)$/i.test(path)){
           const doc=markdown(source.text,repo,true,path,ref), raw=el('details','xr-release',el('summary','','查看 Markdown 源码'));
           raw.addEventListener('toggle',()=>{if(raw.open&&raw.childElementCount===1)raw.append(codeViewer(p,source,ask(path)));});
+          const offline = globalThis.xgitBookshelf?.controls(repo, path, ref, source);
+          if (offline) doc.prepend(offline);
           return box(raw,doc);
         }
         if(!p.line&&plainGuide(path)){
@@ -618,13 +624,17 @@
   }
 
   async function readme(p, active) {
-    const {repo} = p;
-    try {return await globalThis.xgitResearch.readme(repo);}
+    const {repo} = p, research=globalThis.xgitResearch;
+    try {
+      if(research?.readmeDocument)return await research.readmeDocument(repo);
+      return {text:await research.readme(repo),path:''};
+    }
     catch { /* Fall back to the signed-in, public-repository-only API. */ }
     if (!active()) return;
     const file = await get(`${repoPath(repo)}/readme`);
     if (!file?.content || file.encoding !== 'base64') throw new Error('README 为空或过大，请前往 GitHub 阅读。');
-    return new TextDecoder().decode(Uint8Array.from(atob(file.content), ch => ch.charCodeAt(0)));
+    const text=new TextDecoder().decode(Uint8Array.from(atob(file.content), ch => ch.charCodeAt(0)));
+    return {text,path:research?.isReadmePath?.(file.path)?file.path:''};
   }
   function readStar(p, slot) {
     const root = p.root;
