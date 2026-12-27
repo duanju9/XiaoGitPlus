@@ -1,8 +1,34 @@
-# 小Git书 · RED.git
+# 小Git书 · Android 1.1.0
 
-[直接打开小Git书](https://bigww41.github.io/xiaogit/) · [下载安装包](https://github.com/bigww41/xiaogit/releases/latest) · [交给 AI 安装](INSTALL.md)
+在手机上发现开源项目、读 README 和帖子，再让 AI 用表格对比最多 4 个公开仓库。
 
-浏览 GitHub 开源项目，按兴趣探索、收藏、创建自己的标签与热榜。
+**[下载 Android 安装包（APK）](https://github.com/duanju9/xiaogit/releases/download/v1.1.0/XiaoGit-1.1.0.apk)**　·　[版本说明与校验值](https://github.com/duanju9/xiaogit/releases/tag/v1.1.0)　·　[从源码构建](android/README.md)
+
+Android 8.0 及以上，建议使用最新版 Android System WebView。浏览公开项目不需要登录或填写模型密钥。同签名的 1.0.0 用户可直接安装更新，无需卸载。
+
+这是 [duanju9](https://github.com/duanju9) 基于 [bigww41/xiaogit](https://github.com/bigww41/xiaogit) 维护的社区分支，不是上游官方 Android 发行版。感谢原作者！
+
+## 在手机上怎么用？
+
+| 发现项目 | 阅读仓库 |
+| :---: | :---: |
+| <img src="docs/android/discover.png" width="310" alt="发现页的图文项目卡片与中英双语切换"> | <img src="docs/android/readme.png" width="310" alt="手机阅读 README 与切换仓库栏目"> |
+| 按分类浏览，切换双语、仅中文或原文。 | 点「项目与帖子」读文档、看讨论和版本更新。 |
+
+| AI 对比 | Issue 与评论 |
+| :---: | :---: |
+| <img src="docs/android/compare.png" width="310" alt="多仓库对比回答、表格和资料来源"> | <img src="docs/android/issues.png" width="310" alt="Issue 详情、楼主和评论区"> |
+| 点「+ 对比」，先检查资料，再提问或追问。 | 打开帖子看回复，登录后可评论，发送前先预览。 |
+
+以上截图使用 1.1.0 安装包内的界面，在手机尺寸视口渲染。仓库、图片、用户、帖子及模型回答均为演示数据，不代表真实项目或账号。
+
+**试一次对比：** 选中两个项目，输入「我想离线使用，哪一个更适合？请列出依据和不确定的地方」。先点「检查资料」查看每个仓库读到了什么，再决定是否使用深度模式。提问需要配置自己的模型 API，可能产生费用。
+
+**翻译说明：** 内置 24 条精选项目译文。新项目的实时翻译需要在同一设备启动[本机翻译服务](INSTALL.md)，未配置时显示原文。其他浏览功能不需要该服务。
+
+## 其他使用方式
+
+[上游网页版](https://bigww41.github.io/xiaogit/) · [上游插件下载](https://github.com/bigww41/xiaogit/releases/latest) · [本地安装](INSTALL.md)。上游网页和预生成文件可能与本分支的 Android 功能不同。
 
 | 入口 | 使用方法 |
 | --- | --- |
