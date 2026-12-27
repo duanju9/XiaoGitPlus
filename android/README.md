@@ -1,4 +1,6 @@
-# Android 实验版
+# Android 1.1.6
+
+与 Windows 共用 `public/sync.js` 和 XGS1 数据格式。首次启用需单独授权 `gist`，该权限覆盖账号下所有 Gist。参见[手机与电脑联动](../README.md#把手机收藏同步到电脑)。
 
 应用使用系统 WebView，最低 Android 8，需较新的 Android System WebView。只有联网权限。内置页面、精选数据和本社区版 OAuth 应用的公开 Client ID，不包含 Client Secret、用户凭据或模型密钥。浏览与模型调用不需要启动本机 Node 服务；新项目双语翻译可选用同一设备的 `127.0.0.1:5178`，参见 [安装步骤](../INSTALL.md)。
 

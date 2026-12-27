@@ -54,6 +54,8 @@ const files = {
   "/research.js": "public/research.js",
   "/account.js": "public/account.js",
   "/reader.js": "public/reader.js",
+  "/immersive.js": "public/immersive.js",
+  "/sync.js": "public/sync.js",
   "/md.js": "node_modules/markdown-it/dist/browser/markdown-it.umd.min.js",
   "/purify.js": "node_modules/dompurify/dist/purify.min.js",
   "/format.js": "public/format.js",

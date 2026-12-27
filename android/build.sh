@@ -8,7 +8,7 @@ mkdir -p "$identity" .android-build
 out=$(mktemp -d .android-build/build.XXXXXXXX)
 mkdir -p "$out"/{classes,assets,dex}
 cp public/{app.js,style.css,data.json} android/mobile.js "$out/assets/"
-cp public/{account.js,research.js,reader.js,reader.css,format.js,extras.css} "$out/assets/"
+cp public/{account.js,research.js,reader.js,reader.css,format.js,immersive.js,sync.js,extras.css} "$out/assets/"
 cp node_modules/markdown-it/dist/browser/markdown-it.umd.min.js "$out/assets/md.js"
 cp node_modules/dompurify/dist/purify.min.js "$out/assets/purify.js"
 for lib in markdown-it dompurify entities linkify-it mdurl argparse uc.micro punycode.js; do
@@ -47,7 +47,7 @@ if [[ ! -e "$identity/app.p12" ]]; then
   fi
   keytool -genkeypair -keystore "$identity/app.p12" -storetype PKCS12 -storepass:file "$identity/password" -alias xiaogit -keyalg RSA -keysize 3072 -validity 10000 -dname 'CN=XiaoGit Local Edition'
 fi
-apk="$out/XiaoGit-1.1.3.apk"
+apk="$out/XiaoGit-1.1.6.apk"
 apksigner sign --ks "$identity/app.p12" --ks-pass "file:$identity/password" --ks-key-alias xiaogit --out "$apk" "$out/aligned.apk"
 apksigner verify --verbose "$apk"
 zipalign -c 4 "$apk"

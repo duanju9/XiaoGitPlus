@@ -78,7 +78,7 @@ w.fetch=async(url,options)=>{
   if(url.endsWith('/readme'))return new Response('# Test\n# Architecture\nCPU backend.\n# Deployment\nExample.');
   return Response.json({description:'A test repo', language:'C'});
 };
-for(const name of ['icons','md','purify','format','research','account','reader'])w.eval(asset(name+'.js'));
+for(const name of ['icons','md','purify','format','research','account','immersive','reader'])w.eval(asset(name+'.js'));
 const rendered=w.xgitMarkdown('|a|b|\n|---|---|\n|1|2|\n\n<img onerror=alert(1) src="evil"><script>bad</script><a href="javascript:alert(2)">test</a><button data-act="labAsk">click</button>',{images:true,repo:'team/demo'});
 assert.match(rendered,/<table/);assert.doesNotMatch(rendered,/onerror=|<script|javascript:|data-act/);
 const mobile=asset('mobile.js').split('import("./app.js")')[0].replace(/^import .*;$/m,'');

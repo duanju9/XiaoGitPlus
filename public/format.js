@@ -7,9 +7,10 @@
       if (u.protocol==='https:' && !u.username && !u.password) return u;
     } catch {}
   };
-  window.xgitMarkdown = (text, {repo,images=false}={}) => {
+  window.xgitMarkdown = (text, {repo,images=false,ref='HEAD',path=''}={}) => {
     const source = String(text||'').slice(0,200000);
-    const root = /^[\w-]+\/[\w.-]+$/.test(repo||'') ? `https://github.com/${repo}/blob/HEAD/` : undefined;
+    const dir=String(path).split('/').slice(0,-1).map(v=>encodeURIComponent(v)+'/').join('');
+    const root = /^[\w-]+\/[\w.-]+$/.test(repo||'') ? `https://github.com/${repo}/blob/${encodeURIComponent(ref)}/${dir}` : undefined;
     const html = (images && root ? repoMd : md).render(source);
     const el = document.createElement('div');
     el.className='xg-md';

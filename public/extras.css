@@ -32,6 +32,20 @@
 #ghCode:not([hidden]) + #ghOptions {display:none;}
 #xgit-reader .xr-row input[type=checkbox] {width:18px;height:18px;margin:0;}
 #ghMsg {color:#944025;}
+.sync-link {background:#f1f5ff; border:1px solid #e0e8fb; color:#284879; padding:13px 15px; width:min(100%,670px); border-radius:15px; margin:12px 0; gap:7px; font-size:15px;}
+.sync-link span {color:#4e6486; font-size:13px;}
+#syncPanel {width:min(94vw,510px); height:fit-content; max-height:90dvh; overflow:auto; padding:0; border:0; border-radius:20px; color:#202942;}
+#syncPanel .gh-top {z-index:1;}
+#syncPanel .gh-body {line-height:1.6;}
+#syncPanel small {color:#55637c;line-height:1.65;}
+#syncPanel .primary {width:auto; margin:0;}
+#syncPanel input[type=checkbox] {width:18px;height:18px;vertical-align:middle;accent-color:#c82040;}
+#syncPanel details {padding:10px 0;border-top:1px solid #e1e7f2;}
+#syncPanel summary {cursor:pointer; font-weight:550;}
+#syncPanel .sync-answer {white-space:pre-wrap;max-height:38dvh;overflow:auto;margin:10px 0;}
+#syncMessage {padding:10px 12px;border-radius:12px;background:#edf7f4;color:#195847;}
+#syncMessage:empty,#syncChats[hidden]{display:none;}
+#syncMessage.sync-error{color:#8b3628;background:#fff1eb;}
 .lab-evidence {margin:12px 0;padding:10px;border-radius:14px;background:#f3f5f9;font-size:13px;}
 .lab-evidence select {width:auto;margin:0;padding:6px;background:white;}
 .lab-evidence button {font-size:13px;background:white;}

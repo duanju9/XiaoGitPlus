@@ -28,6 +28,7 @@
   const row = (...children) => el('div', 'xr-row', ...children);
   const note = (...children) => el('div', 'xr-note', ...children);
   const heading = text => el('h2', 'xr-heading', text);
+  const translatedHeading = text => el('h2', 'xr-heading xr-translatable', text);
   const grow = (...children) => el('div', 'xr-grow', ...children);
   const meta = (...parts) => note(parts.filter(Boolean).join(' · '));
   function button(label, action, cls = '') {
@@ -53,11 +54,11 @@
     img.src = person.avatar_url;
     return img;
   }
-  function markdown(text, repo, images = true) {
+  function markdown(text, repo, images = true, path = '', ref = 'HEAD') {
     if (!text) return note('（没有正文）');
     const wrap = el('div', 'xr-copy');
     if (typeof globalThis.xgitMarkdown === 'function') {
-      wrap.innerHTML = globalThis.xgitMarkdown(String(text), {repo, images});
+      wrap.innerHTML = globalThis.xgitMarkdown(String(text), {repo, images, path, ref});
       for (const a of wrap.querySelectorAll('a')) {
         a.target = '_blank';
         a.rel = 'noopener noreferrer';
@@ -109,6 +110,7 @@
   }
   function close() {
     if (writing) return;
+    window.xgitImmersive?.mount(null);
     invalidate();
     stack.length = 0;
     dialog.close();
@@ -221,6 +223,30 @@
     stack.push(page);
     display();
   }
+  function readingControls(p){
+    const engine=window.xgitImmersive, reading=window.xgitReading;
+    if(!engine||!reading)return;
+    let tools=p.root.querySelector('.xr-language');
+    if(['compose','preview'].includes(p.view)||(p.tab==='code'&&(!/\.(mdx?|markdown)$/i.test(p.path)||p.line))){
+      engine.mount(null);return;
+    }
+    if(!tools){
+      tools=el('div','xr-language');tools.innerHTML=reading.bar;
+      const controls=tools.firstElementChild;
+      const info=el('span','xr-translation-status');info.setAttribute('role','status');
+      const retry=button('重试',()=>engine.resume(),'xr-retry');retry.hidden=true;
+      const label=state=>{
+        const off=reading.mode()==='original';retry.hidden=off||state!=='error';
+        info.textContent=off?'原文阅读':state==='error'?'本机服务未连接':state==='busy'?'正在翻译…':'本机翻译';
+      };
+      p.readingStatus=label;
+      controls.onclick=e=>{const value=e.target.closest('button')?.dataset.reading;if(value){reading.set(value);label('idle');}};
+      tools.append(info,retry);p.scroll.before(tools);
+    }
+    for(const b of tools.querySelectorAll('button[data-reading]'))b.setAttribute('aria-pressed',String(b.dataset.reading===reading.mode()));
+    p.readingStatus('idle');
+    engine.mount(p.scroll,{mode:reading.mode(),translate:reading.translate,status:p.readingStatus});
+  }
   function display() {
     const p = current();
     if (!p) return;
@@ -251,6 +277,7 @@
       }
     }
     dialog.replaceChildren(p.root);
+    readingControls(p);
     window.xgitLab?.sync();
     p.scroll.scrollTop = p.top || 0;
     p.root.querySelector('.xr-back').focus({preventScroll: true});
@@ -314,6 +341,7 @@
     const who=user()?.login;
     current().top=current().scroll.scrollTop;
     const parked=stack.splice(0);
+    window.xgitImmersive?.mount(null);
     dialog.close();dialog.replaceChildren();
     lab.addEventListener('close',()=>{
       if(isOpen()||who!==user()?.login||lab.dataset.settings){parked.forEach(dispose);return;}
@@ -351,7 +379,8 @@
       body.append(box(heading('连接 GitHub'),
         note('登录后可查看我的 Star、关注的开发者和收到的公开动态，也可以在公开仓库参与 Issue。'),
         quick&&note('一键登录将复制 8 位设备码并打开 GitHub 官网。在第一个格子粘贴，核对公开仓库读写和讨论读取权限后授权。'),
-        quick&&el('label','xr-row',save,'在此设备加密保存登录'),
+        quick&&!window.xgitDesktop&&el('label','xr-row',save,'在此设备加密保存登录'),
+        quick&&window.xgitDesktop&&note('电脑端登录仅在本次运行中有效，退出程序后请重新连接。'),
         quick&&button('一键登录 GitHub',()=>account().open(true,save.checked),'xr-primary xr-wide'),
         button(quick?'其他登录方式':'登录 GitHub', login, quick?'xr-wide':'xr-primary xr-wide')));
       return;
@@ -411,7 +440,7 @@
   function repository(p, body) {
     const {repo} = p;
     const star = el('div', 'xr-star');
-    body.append(row(grow(heading(repo), external(repo, '公开仓库 ↗')), star),
+    body.append(row(grow(heading(repo), external(repo, 'GitHub 原版 ↗')), star),
       researchActions(repo),
       tabs(p, [['readme', 'README'], ['issues', 'Issues'], ['discussions', '讨论'], ['releases', '发布'], ['code', '代码']]));
     if (user()) readStar(p, star);
@@ -454,6 +483,11 @@
         if (!active()) return;
         if (typeof source?.text !== 'string') throw Error('未读到文本文件。');
         if (!source.text) return status('文件为空。');
+        if(!p.line&&/\.(mdx?|markdown)$/i.test(path)){
+          const doc=markdown(source.text,repo,true,path,ref), raw=el('details','xr-release',el('summary','','查看 Markdown 源码'));
+          raw.addEventListener('toggle',()=>{if(raw.open&&raw.childElementCount===1)raw.append(codeViewer(p,source,ask(path)));});
+          return box(raw,doc);
+        }
         return codeViewer(p, source, ask(path));
       }
       const entries = await globalThis.xgitResearch.list(repo, path, ref);
@@ -590,7 +624,7 @@
     list(p, body, `${repoPath(p.repo)}/releases`, release => {
       if (release.draft) return null;
       const tag = release.tag_name;
-      const card = box(heading(release.name || tag), meta(release.prerelease ? '预发布' : '正式版', tag, date(release.published_at)));
+      const card = box(translatedHeading(release.name || tag), meta(release.prerelease ? '预发布' : '正式版', tag, date(release.published_at)));
       if (p.tag && tag === p.tag) card.classList.add('xr-selected-release');
       if (release.body) {
         const details = el('details', 'xr-release', el('summary', '', '版本说明'));
@@ -612,7 +646,7 @@
     list(p, body, `${repoPath(repo)}/issues?state=all`, item => {
       if (item.pull_request || !validId(item.number)) return null;
       return cardButton(() => go({view: 'issue', repo, number: item.number}),
-        row(state(item), note(`#${item.number}`), note(`${item.comments || 0} 条评论`)), heading(item.title),
+        row(state(item), note(`#${item.number}`), note(`${item.comments || 0} 条评论`)), translatedHeading(item.title),
         meta(item.user?.login, date(item.created_at)));
     }, '暂无 Issue。');
   }
@@ -631,7 +665,7 @@
       if (item.pull_request || item.number !== number) return status('此条目不是 Issue，请在 GitHub 查看。');
       const head = row(state(item), grow(meta(item.user?.login, date(item.created_at))));
       if (owned(item)) head.append(button('编辑', () => edit(p, 'issue', item), 'xr-soft'));
-      const group = el('div', 'xr-group', box(head, heading(item.title), markdown(item.body, repo)),
+      const group = el('div', 'xr-group', box(head, translatedHeading(item.title), markdown(item.body, repo)),
         row(grow(heading(`评论 · ${item.comments || 0}`)),
           button(user() ? '写评论' : '登录评论', () => edit(p, 'reply'), 'xr-primary')));
       if (item.comments !== 0) list(p, group, path + '/comments', comment => {
@@ -675,7 +709,7 @@
       const items = data.discussions.nodes.filter(d => validId(d?.number)).map(d =>
         cardButton(() => go({view: 'discussion', repo: p.repo, number: d.number}),
           meta(d.category?.name, `#${d.number}`, `${d.comments?.totalCount || 0} 条评论`),
-          heading(d.title), meta(d.author?.login, date(d.updatedAt))));
+          translatedHeading(d.title), meta(d.author?.login, date(d.updatedAt))));
       return {items, next: cursor(data.discussions)};
     }, '还没有讨论。', null);
   }
@@ -686,7 +720,7 @@
       const {discussion: d} = await graph(p, 'discussion', after);
       if (!d) throw new Error('找不到这条讨论。');
       const items = [];
-      if (after === null) items.push(box(heading(d.title), meta(d.author?.login, date(d.createdAt)), markdown(d.body, p.repo)), heading('回复'));
+      if (after === null) items.push(box(translatedHeading(d.title), meta(d.author?.login, date(d.createdAt)), markdown(d.body, p.repo)), heading('回复'));
       if (after === null && !d.comments.edges.length) items.push(status('还没有回复。'));
       d.comments.edges.forEach(({node}, i, edges) => {
         if (!node) return;

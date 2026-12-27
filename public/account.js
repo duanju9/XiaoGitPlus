@@ -20,6 +20,7 @@
   function setProfile(p) {
     revision++; profile = p?.login ? { login:p.login,saved:!!p.saved,avatar_url:`https://github.com/${p.login}.png?size=80` } : null;
     document.querySelector('#ghHome')?.classList.toggle('signed-in',!!profile);
+    window.dispatchEvent(new Event('xgit-account-changed'));
   }
   const repoPattern = /^[a-zA-Z0-9-]+\/[a-zA-Z0-9_.-]+$/;
   async function http(path, method='GET', body, token=session) {
@@ -110,7 +111,7 @@
         return done(result);
       }
       const client=$('#ghClient').value.trim();
-      const auth=await invoke('begin',{client});
+      const auth=await invoke('begin',modal.dataset.gist==='yes'?{client,gist:true,as:profile?.login||''}:{client});
       if(seq!==attempt)return;
       let delay=Math.max(5,auth.interval)*1000;
       const expiry=Date.now()+auth.expires_in*1000;
@@ -166,11 +167,12 @@
       await activate(true,true);
     } catch(e){failed(e.message);}
   }
-  function open(quick=false,save=false) {
+  function open(quick=false,save=false,gist=false) {
     if(modal.open)return;
     const device=!!native();
+    modal.dataset.gist=gist?'yes':'no';
     modal.innerHTML=`<div class="gh-top row"><strong>GitHub 账号</strong><button class="push pill" id="ghDismiss">关闭</button></div>
-      <div class="gh-body">${profile ? `<h3 id="ghName"></h3><p>${profile.saved?'已在设备上加密保存':'仅在本次运行有效'}。退出只会清除本机凭据。如需撤销授权，请前往 GitHub 设置。</p><button id="ghLogout" class="pill">退出并移除凭据</button><a href="https://github.com/settings/applications" target="_blank" rel="noopener noreferrer">管理 GitHub 授权 ↗</a>` : `
+      <div class="gh-body">${profile&&!gist ? `<h3 id="ghName"></h3><p>${profile.saved?'已在设备上加密保存':'仅在本次运行有效'}。退出只会清除本机凭据。如需撤销授权，请前往 GitHub 设置。</p><button id="ghLogout" class="pill">退出并移除凭据</button><a href="https://github.com/settings/applications" target="_blank" rel="noopener noreferrer">管理 GitHub 授权 ↗</a>` : `
       <p>同步 GitHub Star、查看关注动态、在公开仓库发 Issue 和评论。本机收藏独立保存，不自动加星。凭据只发送至 GitHub，不提供给 AI。</p>
       ${device?`<div class="row"><button id="useDevice" class="pill">官网授权</button><button id="usePat" class="pill">个人令牌</button></div>
       <section id="ghDevice"><p>自动复制设备码并打开 GitHub 官网。在第一个格子粘贴短码，确认授权后切回小Git书。</p>
@@ -183,11 +185,21 @@
       ${device?'<label><input id="ghKeep" type="checkbox"> 在 Android 密钥库保护下保存</label>':'<small>网页仅在本次页面使用，刷新后需要重连。</small>'}
       <button class="primary" id="ghConnect">${device?'一键登录 GitHub':'连接账号'}</button>`}<p role="status" id="ghMsg"></p></div>`;
     modal.showModal();
+    if(window.xgitDesktop&&$('#ghKeep')){
+      const label=$('#ghKeep').parentElement;label.style.display='none';
+      label.insertAdjacentHTML('afterend','<small>Windows 仅在本次运行中保持登录，退出程序后请重新连接。</small>');
+    }
     $('#ghDismiss').onclick=cancel;
-    if(profile){
+    if(profile&&!gist){
       $('#ghName').textContent='@'+profile.login;
       $('#ghLogout').onclick=async()=>{try{await clear(); dismiss();window.xgitReader?.accountChanged();}catch(e){status(e.message);}};
     }else{
+      if(gist){
+        $('.gh-top strong').textContent='授权加密同步';
+        $('#ghDevice small').textContent='额外请求 gist（允许读写账号下的所有 Gist）。小Git书只读写本账号专用的加密同步文件，另保留 public_repo 和 read:discussion 权限。请确认官网账号，勿分享短码。';
+        $('#ghKeep').checked=!!profile?.saved;$('#ghConnect').textContent='前往 GitHub 授权';
+        $('#usePat').hidden=true;$('#useDevice').hidden=true;
+      }
       if(device) for(const choice of ['usePat','useDevice']) $('#'+choice).onclick=()=>{
         abort();invoke('cancel').catch(()=>{});const pat=choice==='usePat';
         $('#ghDevice').hidden=pat;$('#ghPat').hidden=!pat;$('#ghCode').hidden=true;
@@ -198,7 +210,7 @@
       if(device&&quick===true){$('#ghKeep').checked=!!save;login(true);}
     }
   }
-  function cancel(){ if(!profile&&native())invoke('cancel').catch(()=>{}); dismiss(); }
+  function cancel(){ if((!profile||modal.dataset.gist==='yes')&&native())invoke('cancel').catch(()=>{}); dismiss(); }
   modal.onclick=e=>{e.stopPropagation();if(e.target===modal)cancel();};
   modal.oncancel=e=>{e.preventDefault();cancel();};
   async function clear(){ abort();session='';if(native())await invoke('logout');setProfile(null); }
@@ -206,5 +218,5 @@
     if(started)return;started=true;
     if(native())try{setProfile(await invoke('current'));}catch{setProfile(null);}
   }
-  window.xgitAccount=Object.freeze({user:()=>profile,request,open,clear,init,back(){if(!modal.open)return false;cancel();return true;}});
+  window.xgitAccount=Object.freeze({user:()=>profile,request,open,syncLogin:()=>open(false,false,true),clear,init,back(){if(!modal.open)return false;cancel();return true;}});
 })();

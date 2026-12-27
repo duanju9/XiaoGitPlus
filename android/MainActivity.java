@@ -37,6 +37,7 @@ public final class MainActivity extends Activity {
     private final Handler deadlines = new Handler(Looper.getMainLooper());
     private FrameLayout root;
     private GitHubPages preview;
+    private volatile String readingMode = "both";
     private WebView web;
     private SharedPreferences prefs;
     private final Bridge bridge = new Bridge();
@@ -66,7 +67,8 @@ public final class MainActivity extends Activity {
                 if (preview == null && req.isForMainFrame() && "https".equals(url.getScheme()) &&
                         req.hasGesture() && !req.isRedirect() && "GET".equals(req.getMethod())) {
                     if (GitHubPages.readable(url.toString())) {
-                        preview = new GitHubPages(MainActivity.this, root, MainActivity.this::closePreview, MainActivity.this::external);
+                        preview = new GitHubPages(MainActivity.this, root, MainActivity.this::closePreview,
+                                MainActivity.this::external, readingMode);
                         web.setVisibility(WebView.INVISIBLE);
                         preview.open(url);
                     } else external(url);
@@ -77,7 +79,7 @@ public final class MainActivity extends Activity {
                 Uri uri = request.getUrl();
                 if (uri.toString().startsWith(SITE + "/")) {
                     String path = uri.getPath();
-                    if (path != null && path.matches("/(index[.]html|(style|reader|extras)[.]css|(icons|app|mobile|github|md|purify|format|research|account|reader)[.]js|data[.]json)")) {
+                    if (path != null && path.matches("/(index[.]html|(style|reader|extras)[.]css|(icons|app|mobile|github|md|purify|format|research|account|reader|immersive|sync)[.]js|data[.]json)")) {
                         String mime = path.endsWith(".html") ? "text/html" : path.endsWith(".css") ? "text/css" :
                             path.endsWith(".json") ? "application/json" : "text/javascript";
                         Map<String,String> headers = new HashMap<>();
@@ -196,6 +198,9 @@ public final class MainActivity extends Activity {
     }
 
     public final class Bridge {
+        @JavascriptInterface public void readingMode(String mode) {
+            if ("both".equals(mode) || "zh".equals(mode) || "original".equals(mode)) readingMode = mode;
+        }
         @JavascriptInterface public void github(int id, String action, String params) {
             if ("activate".equals(action)) { runOnUiThread(()->activation(id,params)); return; }
             network.execute(() -> {
@@ -248,7 +253,7 @@ public final class MainActivity extends Activity {
             if ((!local && (!"chat".equals(action) || !validBase(base) || !has(base))) || body.length() > (local ? 10000 : 120000)) {
                 reply(id, 403, ""); return;
             }
-            final String url = local ? LOOPBACK + "/translate" : base + "/chat/completions";
+            final String url = local ? null : base + "/chat/completions";
             final String secret = local ? "" : token;
             network.execute(() -> post(id, url, secret, body, local));
         }
@@ -280,33 +285,47 @@ public final class MainActivity extends Activity {
         });
     }
 
+    // The isolated reader gets only a fixed, anonymous loopback transport. No URL,
+    // proxy, model settings, cookies or authentication can be supplied by the page.
+    static HttpURLConnection translationConnection() throws IOException {
+        if (CookieHandler.getDefault() != null) throw new IOException();
+        HttpURLConnection conn = (HttpURLConnection)new URL(LOOPBACK + "/translate").openConnection(Proxy.NO_PROXY);
+        conn.setConnectTimeout(1300); conn.setReadTimeout(20000);
+        conn.setRequestProperty("Origin", LOOPBACK);
+        return conn;
+    }
+    static int postJson(HttpURLConnection conn, String body, ByteArrayOutputStream data, int limit) throws IOException {
+        conn.setInstanceFollowRedirects(false);
+        conn.setUseCaches(false);
+        conn.setRequestMethod("POST"); conn.setDoOutput(true);
+        conn.setRequestProperty("Content-Type", "application/json");
+        byte[] bytes = utf(body);
+        conn.setFixedLengthStreamingMode(bytes.length);
+        try (OutputStream stream = conn.getOutputStream()) { stream.write(bytes); }
+        int status = conn.getResponseCode();
+        if (status != 200) return status;
+        try (InputStream stream = conn.getInputStream()) {
+            byte[] buffer = new byte[8192]; int n;
+            while ((n = stream.read(buffer)) != -1) {
+                if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
+                if (data.size() + n > limit) return 413;
+                data.write(buffer, 0, n);
+            }
+        }
+        return 200;
+    }
     private void post(int id, String url, String secret, String body, boolean local) {
         HttpURLConnection conn = null;
         try {
-            URL target = new URL(url);
-            conn = (HttpURLConnection)(local ? target.openConnection(Proxy.NO_PROXY) : target.openConnection());
-            conn.setInstanceFollowRedirects(false);
-            conn.setUseCaches(false);
-            conn.setConnectTimeout(local ? 1300 : 10000);
-            conn.setReadTimeout(local ? 20000 : 65000);
-            conn.setRequestMethod("POST"); conn.setDoOutput(true);
-            conn.setRequestProperty("Content-Type", "application/json");
-            if (local) conn.setRequestProperty("Origin", LOOPBACK);
-            else conn.setRequestProperty("Authorization", "Bearer " + secret);
-            byte[] bytes = utf(body);
-            conn.setFixedLengthStreamingMode(bytes.length);
-            try (OutputStream stream = conn.getOutputStream()) { stream.write(bytes); }
-            int status = conn.getResponseCode();
-            if (status != 200) { reply(id, status, ""); return; }
-            ByteArrayOutputStream data = new ByteArrayOutputStream();
-            try (InputStream stream = conn.getInputStream()) {
-                byte[] buffer = new byte[8192]; int n;
-                while ((n = stream.read(buffer)) != -1) {
-                    if (data.size() + n > 1048576) throw new IOException();
-                    data.write(buffer, 0, n);
-                }
+            if (local) conn = translationConnection();
+            else {
+                conn = (HttpURLConnection)new URL(url).openConnection();
+                conn.setConnectTimeout(10000); conn.setReadTimeout(65000);
+                conn.setRequestProperty("Authorization", "Bearer " + secret);
             }
-            reply(id, 200, b64(data.toByteArray()));
+            ByteArrayOutputStream data = new ByteArrayOutputStream();
+            int status = postJson(conn, body, data, 1048576);
+            reply(id, status, status == 200 ? b64(data.toByteArray()) : "");
         } catch (IOException | RuntimeException e) { reply(id, 0, ""); }
         finally { if (conn != null) conn.disconnect(); }
     }

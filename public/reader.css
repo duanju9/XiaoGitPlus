@@ -26,6 +26,14 @@
 #xgit-reader::backdrop { background: #f5f6fa; }
 #xgit-reader *, #xgit-reader *::before, #xgit-reader *::after { box-sizing: border-box; }
 #xgit-reader .xr-page { height: 100%; display: flex; flex-direction: column; }
+#xgit-reader .xr-language { display:flex; align-items:center; gap:6px; padding:5px max(10px,calc((100% - 740px)/2)); background:white; border-bottom:1px solid var(--xr-line); }
+#xgit-reader .xr-language .reading-modes { width:auto; max-width:238px; min-width:155px; margin:0; flex:1; background:var(--xr-surface); }
+#xgit-reader .xr-language .reading-modes button { min-height:32px; padding:4px 2px; font-size:13px; border-radius:18px; white-space:nowrap; }
+#xgit-reader .xr-translation-status { margin-left:auto; font-size:12px; line-height:1.4; color:var(--xr-dim); }
+#xgit-reader .xr-language .xr-retry { color:var(--xr-red); font-size:13px; min-height:34px; padding:4px 8px; flex:none; }
+#xgit-reader .xr-language .xr-retry[hidden] { display:none; }
+#xgit-reader [data-xbi=both] .xbi-zh { color:#202e47; border-inline-start-color:#edb5c2; }
+#xgit-reader [data-xbi=both] .xbi-en { color:#404c60; }
 #xgit-reader .xr-bar {
   display: flex;
   align-items: center;

@@ -12,7 +12,7 @@ ${read("public/app.js")}
 `;
 const html = read("public/index.html")
   .replace(/<link rel="stylesheet" href="\/(reader|extras)\.css" \/>/g,(_,n)=>'<style>'+read('public/'+n+'.css')+'</style>')
-  .replace(/<script src="\/(md|purify|format|account|research|reader)\.js"><\/script>/g,(_,n)=>{
+  .replace(/<script src="\/(md|purify|format|account|research|reader|immersive|sync)\.js"><\/script>/g,(_,n)=>{
     const asset = n==='md'?'node_modules/markdown-it/dist/browser/markdown-it.umd.min.js':n==='purify'?'node_modules/dompurify/dist/purify.min.js':'public/'+n+'.js';
     return '<script>'+read(asset).replaceAll('</script','<\\/script')+'</script>';
   })

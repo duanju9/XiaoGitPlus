@@ -1,6 +1,7 @@
 node_modules/
 .translation/
 .android-build/
+.desktop-build/
 *.apk
 *.p12
 *.jks

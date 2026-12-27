@@ -1,15 +1,35 @@
-# 小Git书 · Android 1.1.3
+# 小Git书 · Windows + Android 1.1.6
 
-从 GitHub 热榜、我的 Star 或本机收藏选项目，在手机上读文档、看源码，让 AI 对比最多 4 个公开仓库。
+在手机上收藏 GitHub 项目，回到电脑继续阅读、看源码、对比最多 4 个公开仓库。浏览不要求登录或配置模型；跨设备同步默认关闭。
 
-**[下载 Android 1.1.3（APK）](https://github.com/duanju9/xiaogit/releases/download/v1.1.3/XiaoGit-1.1.3.apk)**　·　[版本说明](https://github.com/duanju9/xiaogit/releases/tag/v1.1.3)　·　[SHA-256 校验值](https://github.com/duanju9/xiaogit/releases/download/v1.1.3/SHA256SUMS.txt)　·　[从源码构建](android/README.md)
+| 下载 | 使用方式 |
+| --- | --- |
+| **[Windows 10 / 11 x64 · 便携版 ZIP](https://github.com/duanju9/xiaogit/releases/download/v1.1.6/XiaoGit-1.1.6-Windows-x64.zip)** | 右键「全部解压」，双击 `XiaoGit.exe`，不需要安装 Node.js。不要只复制 EXE。 |
+| **[Android 8.0+ · APK](https://github.com/duanju9/xiaogit/releases/download/v1.1.6/XiaoGit-1.1.6.apk)** | 本社区分支同签名旧版可覆盖升级，无需卸载。建议更新 Android System WebView。 |
 
-需要 Android 8.0 及以上，建议使用最新版 Android System WebView。浏览公开项目不需要登录或填写模型密钥。已安装本分支同签名旧版的用户可直接覆盖升级，无需卸载。
+[版本说明](https://github.com/duanju9/xiaogit/releases/tag/v1.1.6) · [SHA-256 校验值](https://github.com/duanju9/xiaogit/releases/download/v1.1.6/SHA256SUMS.txt) · [Windows 构建与使用](desktop/README.md) · [Android 构建](android/README.md)。Windows 版未做代码签名，建议核对校验值，不要关闭系统防护。
 
-这是 [duanju9](https://github.com/duanju9) 基于 [bigww41/xiaogit](https://github.com/bigww41/xiaogit) 维护的社区分支，不是上游官方 Android 发行版。感谢原作者！
+这是 [duanju9](https://github.com/duanju9) 基于 [bigww41/xiaogit](https://github.com/bigww41/xiaogit) 维护的社区分支，不是上游官方发行版。感谢原作者！
+
+## 把手机收藏同步到电脑
+
+1. **手机先上传**：打开「设置 → 加密同步 → 登录并授权 Gist」。若已登录，点「授权 Gist」。确认 GitHub 官网账号与权限，返回后点「检查云端」。首次创建独立同步口令（至少 12 个字符），等到显示「同步完成」。
+2. **电脑再合并**：右上角「手机同步」或 `Ctrl+Shift+S`，授权同一个 GitHub 账号，检查云端，输入相同口令。已有数据却显示 0 份时请先核对账号。每台设备各自创建一份密文，不要复制应用数据目录。
+3. **以后使用**：两端都可打开「自动同步」，仅在应用运行、已登录且解锁时生效。需要马上切换设备时，先在原设备「立即同步」，再在目标设备点一次。电脑退出后需要重新登录，两端重新启动都要解锁。
+
+可同步收藏、点赞、作者关注、屏蔽、最近 200 项历史、兴趣与权重、阅读模式和自定义榜单。新设备的独有项目会合并，同名设置首次优先沿用云端。开启「保存并同步新问答」后还可恢复最近的单条问答（最多 30 条或约 175 KB），继续追问。**GitHub 登录令牌、模型 API Key、模型配置、留言和隐私开关不参与同步**。本机收藏不会自动变成 GitHub Star。
+
+同步使用 GitHub Secret Gist，`gist` 权限覆盖账号的全部 Gist；应用只读写专用同步文件。链接持有者能下载密文。口令不上传，忘记无法找回。清除本机数据不会删除云端或历史版本。详见[隐私声明](NOTICE.md)。不使用同步无需额外授权。
+
+![桌面版发现页，右上角可打开手机同步](docs/desktop/discover.png)
+
+*桌面界面截图：使用同版 Electron 在 Linux ARM64 测试环境渲染，关闭外部图片。并非 Windows 实机截图。*
 
 ## 从 1.1.0 升级，有哪些变化？
 
+- **1.1.6 · Windows 便携版**：独立桌面窗口，手机与电脑可以合并收藏及阅读偏好，支持手动和自动同步。
+- **1.1.5 · 可选加密同步**：多设备独立副本，问答记录单独开启。同步格式与本次发布兼容。
+- **1.1.4 · 沉浸双语**：安卓端支持对公开文档、帖子和应用内 GitHub 原版阅读页进行双语阅读，保留代码。实时翻译仍需本机翻译服务。
 - **1.1.3 · 从收藏和热榜提问**：打开「热榜 → GitHub 热榜」查看[日榜、周榜和月榜](https://github.com/trending)，按原榜顺序显示排名与新增 Star。点「提问」，或从「本机收藏」「我的 Star」「GitHub 热榜」混选项目对比。修复部分硬件仓库显示 0 字符的问题，支持 `README.mdx` 和子目录说明文档。
 - **1.1.2 · 一键登录**：在「GitHub」点「一键登录 GitHub」，应用复制短码并打开官网。在第一个格子粘贴，核对账号和权限后授权，切回应用即可。无需自行注册 OAuth 应用。
 - **1.1.1 · 应用内读源码**：常用仓库、帖子及源码链接在应用内打开。问架构和实现时，自动模式会尝试读取相关源码。也可以在「代码」里选文件，点回答中的引用跳转到原文。
@@ -54,7 +74,7 @@ DSH 面板嵌入线上站点，需要能访问 GitHub Pages。WorkBuddy 优先�
 
 - 在项目卡片或详情中选择「项目与帖子」，也可在顶部 GitHub 入口粘贴公开仓库、Issue 或讨论链接。支持阅读 README、Issues、讨论及发布记录。GitHub 讨论需要登录，在官网参与。
 - 「项目问答」提供自动、仅 README、深度三种模式。登录后优先通过 GitHub API 读取公开仓库的 README 和目录树；限流或超时时尝试公开页面与文件直链。文件摘录不等于完整源码审计。公开资料在本机缓存 30 分钟；「刷新」重新取材。
-- 发送问题时，项目摘录、问题与至多 4 轮历史发送给所选模型，深度模式可能花费更多 Token。会话不持久保存。回答、帖子中的 Markdown 经 markdown-it 和 DOMPurify 处理。
+- 发送问题时，项目摘录、问题与至多 4 轮历史发送给所选模型，深度模式可能花费更多 Token。问答默认不存档；启用加密问答后会保存新问答。回答、帖子中的 Markdown 经 markdown-it 和 DOMPurify 处理。
 - 登录可查看公开 Star、关注列表和收到的公开事件；本机收藏与 Star 相互独立。在有权限的公开仓库可加星、取消加星、新建 Issue、评论及编辑本人的内容。提交前请核对目标账号、仓库和公开内容。退出不会撤销已发表内容或 GitHub 授权。
 - 网页端个人访问令牌仅当前页面使用。安卓端支持 GitHub 设备授权，也可通过「其他登录方式」使用自己的 OAuth App 或个人访问令牌，可选用 Android Keystore 加密保存。GitHub 账号不提供 AI 额度；请勿把令牌或密钥填入问答框。
 

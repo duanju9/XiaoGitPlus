@@ -80,15 +80,19 @@ const state = {
   reading: "both",
   ...JSON.parse(storage.xgit || "{}"),
 };
-function persist() {
-  if (stopped) return;
+let cloud, resumedChat=false;
+function persist(fromSync=false) {
+  if (stopped) return false;
   try {
     storage.xgit = JSON.stringify(state, (k, v) =>
       k === "pending" ? undefined : v,
     );
   } catch {
     toast("本机存储空间不足，部分记录可能无法保存");
+    return false;
   }
+  if(fromSync!==true)cloud?.changed();
+  return true;
 }
 let timer;
 function toast(t) {
@@ -205,6 +209,7 @@ $("#enterApp").onclick = () => notice.close();
 $("#cancelErase").onclick = () => erase.close();
 $("#confirmErase").onclick = async () => {
   stopped = true;
+  cloud?.lock();
   $("#confirmErase").disabled = true;
   try {
     key = "";
@@ -267,7 +272,7 @@ const owner = (x) => x.id.split("/")[0],
 
 const readingModes = { both: "双语", zh: "仅中文", original: "原文" };
 if (!Object.hasOwn(readingModes, state.reading)) state.reading = "both";
-const readingBar = `<div class="reading-modes" role="group" aria-label="项目简介显示方式">${
+const readingBar = `<div class="reading-modes" role="group" aria-label="中英阅读方式">${
   Object.entries(readingModes).map(([value, label]) =>
     `<button type="button" data-reading="${value}">${label}</button>`).join("")
 }</div>`;
@@ -302,6 +307,7 @@ const translationObserver = new IntersectionObserver(entries => {
 }, { rootMargin: "400px 0px" });
 function syncReading() {
   document.documentElement.dataset.reading = state.reading;
+  window.XGitBridge?.readingMode?.(state.reading);
   for (const b of document.querySelectorAll("button[data-reading]"))
     b.setAttribute("aria-pressed", String(b.dataset.reading === state.reading));
   translationObserver.disconnect();
@@ -310,6 +316,18 @@ function syncReading() {
   for (const node of document.querySelectorAll(".project-copy[data-pending]"))
     translationObserver.observe(node);
 }
+window.xgitReading = Object.freeze({
+  bar:readingBar, mode:()=>state.reading,
+  set(value){
+    if(stopped||!Object.hasOwn(readingModes,value))return;
+    state.reading=value;persist();syncReading();
+    window.xgitImmersive?.change(value);
+  },
+  translate(texts){
+    if(stopped||state.reading==='original'||(standalone&&!mobile))throw Error('翻译未启用');
+    return api('/translate',{texts});
+  }
+});
 async function translateNearby() {
   if (translating || stopped || state.reading === "original") return;
   const batch = new Set();
@@ -459,6 +477,7 @@ function syncLibrary(){
   }
 }
 function resetLab() {
+  resumedChat=false;
   labRun++; turns = []; sending = false;
   selectedFiles.clear();
   invalidateEvidence(); setLabBusy(false);
@@ -636,6 +655,7 @@ async function runLab(action) {
     const answer = await ai(subjects.length > 1 ? "技术路线对比" : "项目问答", question, messages);
     if (run !== labRun) return;
     turns.push({role:"user",content:question},{role:"assistant",content:answer});
+    if(cloud?.archive(subjects,question,answer))resumedChat=true;
     bubble("user", question); bubble("answer", answer);
     const refs = document.createElement("div"); refs.className = "lab-refs";
     refs.innerHTML = sources.map((s,i)=>`<a href="https://github.com/${esc(s.id)}" target="_blank" rel="noopener noreferrer">[${i+1}] ${esc(s.id)} · ${s.readme ? esc(s.readmePath||'README')+' 摘录' : s.files.length ? '无 README' : s.desc ? "仅简介" : "资料缺失"}${s.files.length?' · '+fileSummary(s):''}${evidenceSize(s)?' · '+evidenceSize(s)+' 字符':''} ›</a>${s.files.map(f=>`<a href="${esc(f.url)}" target="_blank" rel="noopener noreferrer">${esc(f.path)}${f.line?':'+f.line:''} ›</a>`).join('')}`).join("");
@@ -1868,6 +1888,7 @@ function render(restoring = false) {
       " · 点击探索将调用模型</div>";
   } else if (page === "收藏") {
     topbar.innerHTML += '<div class="row wrap">'+btn('ghHome','star','我的 GitHub Star','pill')+btn('savedAsk','messages-square','从收藏提问','pill')+'</div><small>本机收藏和 GitHub Star 分开保存，可一起提问和对比。</small>';
+    if(cloud)topbar.innerHTML+=syncLink();
     const pins = state.pins.filter((tag) => !blockedText(tag));
     topbar.innerHTML += tabs(["项目", "标签 · " + pins.length]);
     if (mode)
@@ -1883,7 +1904,7 @@ function render(restoring = false) {
       " 个项目 · 关注 " +
       state.follow.length +
       " 位作者</div>" +
-      interestPanel() +
+      (cloud?syncLink():'')+interestPanel() +
       tabs(["我的点赞", "我的留言"]);
     draw(
       mode
@@ -1897,6 +1918,7 @@ function render(restoring = false) {
     }
   } else
     draw(state[page === "收藏" ? "save" : "history"].map((id) => db.get(id)));
+  cloud?.updateStatus();
   icons();
 }
 function footer() {
@@ -2115,7 +2137,11 @@ function notes(x = active) {
     .map((t) => "<p>" + esc(t) + "</p>")
     .join("");
 }
+function syncLink(){
+  return '<button class="sync-link row" data-act="cloudSync">'+icon('cloud')+'<strong>加密同步</strong><span class="push" data-sync-label></span> ›</button>';
+}
 function settings() {
+  if(cloud)topbar.innerHTML+=syncLink();
   topbar.innerHTML += `<div class="prefs"><h3>GitHub 账号</h3><div class="row wrap">${btn('ghAccount','user-round','连接或管理账号','pill')}${btn('ghHome','star','查看 Star 和动态','pill')}</div><small>只操作公开项目。发布和编辑前会显示预览，GitHub 凭据不用于 AI 请求。</small></div>`;
   topbar.innerHTML += `<div class="panel"><div class="prefs"><h3>隐私与数据</h3>
  <label><input id="personal" type="checkbox" ${state.personal ? "checked" : ""}>个性化推荐</label>
@@ -2135,7 +2161,7 @@ function settings() {
   <small>支持 OpenAI 兼容接口，自动追加 /chat/completions。请只填写可信地址，密钥会发送至该接口。${mobile ? "仅 HTTPS。默认只在本次运行使用。" : "自定义接口需允许浏览器跨域。"}</small>
   <label>API 地址（留空使用 DeepSeek）<input type="url" id="url" placeholder="https://api.example.com/v1" value="${esc(state.url)}"></label><label>模型名称<input id="model" placeholder="服务商提供的模型 ID" value="${esc(state.model || "deepseek-flash")}"></label>
   <label>API Key<input type="password" autocomplete="off" id="key" placeholder="${mobile && hasModelKey() ? "已配置，留空沿用" : "填写你的密钥"}"></label>
-  ${mobile ? `<div class="prefs"><label><input id="keepKey" type="checkbox" ${mobile.saved() ? "checked" : ""}>用 Android 密钥库加密保存</label><button class="pill" id="forgetKey">移除密钥</button></div>` : ""}
+  ${mobile ? `<div class="prefs">${window.xgitDesktop?'<input type="hidden" id="keepKey"><small>电脑端密钥仅在本次运行有效。不会同步到其他设备。</small>':`<label><input id="keepKey" type="checkbox" ${mobile.saved() ? "checked" : ""}>用 Android 密钥库加密保存</label>`}<button class="pill" id="forgetKey">移除密钥</button></div>` : ""}
   <div class="row wrap">${btn("applyBottom", "", "保存设置", "primary")}${btn("test", "", "保存并测试连接", "pill")}</div>
  <label>每日 Token 预算（达到后暂停新请求）<input type="number" min="1" id="budget" value="${state.budget}"></label>
  <h3>推荐排序偏好</h3>${pref.map((p, i) => `<label>${p}　<input type="range" value="${state.weights[i]}" id="w${i}" oninput="this.nextElementSibling.value=this.value+'%'"><output>${state.weights[i]}%</output></label>`).join("")}
@@ -2379,12 +2405,11 @@ document.onclick = async (e) => {
   try {
     if (notice.open || erase.open || stopped || b?.closest("dialog#notice, dialog#erase") || ["clearData","showNotice"].includes(b?.id)) return;
     if (b?.dataset.reading) {
-      state.reading = b.dataset.reading;
-      persist();
-      syncReading();
+      window.xgitReading.set(b.dataset.reading);
       return;
     }
     if (a === "labAsk") return openLab([x.id]);
+    if (a === 'cloudSync') return cloud?.open();
     if (a === 'savedAsk') {openLab([]);return showLibrary('saved');}
     if (isTrending() && Object.hasOwn(periods,b?.dataset.trend)) {trendPeriod=b.dataset.trend;render();return;}
     if (a === "ghHome") return window.xgitReader.open();
@@ -2462,6 +2487,7 @@ document.onclick = async (e) => {
           ? state.pins.filter((y) => y !== t)
           : [t, ...state.pins];
         record(pinned ? "unpin" : "pin", null, t);
+        if(!state.recording)persist();
         if (dialog.open) {
           $("#detailTags").innerHTML = detailTags(active);
           icons();
@@ -2534,6 +2560,7 @@ document.onclick = async (e) => {
     }
     if (a === "不感兴趣") {
       toggle("hide", x);
+      if(!state.recording)persist();
       draw(list);
       toast("已隐藏，可在设置中恢复");
     }
@@ -2979,5 +3006,41 @@ for (const modal of [guide, share]) {
   };
 }
 await window.xgitAccount?.init();
+if(mobile&&window.xgitSyncInit){
+  cloud=window.xgitSyncInit({state,db,boardRules,save:()=>persist(true),
+    apply(change,oldWeights){
+      for(const x of reviewProjects(Object.values(change.extra)))if(!db.has(x.id))db.set(x.id,x);
+      feeds.clear();syncReading();
+      if(window.xgitReader?.isOpen())window.xgitImmersive?.change(state.reading);
+      if(page==='设置')state.weights.forEach((weight,i)=>{
+        const input=$('#w'+i);if(input&&+input.value===oldWeights[i]){input.value=weight;input.nextElementSibling.value=weight+'%';}
+      });
+      if(!dialog.open&&!lab.open&&['收藏','我的','浏览历史'].includes(page))render();
+      if(!dialog.open&&page==='发现'){
+        for(const el of feed.querySelectorAll('article')){
+          const liked=state.like.includes(el.dataset.id),button=el.querySelector('[data-act="点赞"]');
+          if(button&&liked!==button.classList.contains('on')){
+            button.classList.toggle('on',liked);button.innerHTML=icon('heart')+(liked?'已赞':'');
+          }
+        }
+        icons();
+      }
+    },
+    resume(v){
+      if(sending)return false;
+      resetLab();openLab(v.repos);resumedChat=true;
+      turns=[{role:'user',content:v.q},{role:'assistant',content:v.a}];
+      bubble('user',v.q);bubble('answer',v.a);
+      $('#labStatus').textContent='已恢复这条问答。继续发送时会重新取材，并带上这条对话。';
+      return true;
+    },
+    onLock(){if(resumedChat)resetLab();}
+  });
+  $('#syncChats').onclick=()=>cloud.open(true);
+  if(window.xgitDesktop){
+    const sync=document.createElement('button');sync.className='pill pc-sync';sync.title='与安卓手机同步';
+    sync.textContent='手机同步';sync.onclick=()=>cloud.open();$('#ghHome').before(sync);
+  }
+}
 start();
 if (firstVisit) showGuide();

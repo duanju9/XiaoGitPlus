@@ -5,6 +5,12 @@ import android.util.Base64;
 import java.io.*;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.Locale;
 import java.util.concurrent.Callable;
 import javax.crypto.*;
 import javax.crypto.spec.GCMParameterSpec;
@@ -20,6 +26,9 @@ final class GitHubSession {
     private final Callable<SecretKey> deviceKey;
     private String bearer = "", login = "", device = "", client = "";
     private String displayCode = "";
+    private boolean deviceGist;
+    private final Object syncLock = new Object();
+    private SyncIndex syncIndex;
     private long validUntil;
     private int generation;
     GitHubSession(SharedPreferences prefs, Callable<SecretKey> key) {
@@ -41,17 +50,22 @@ final class GitHubSession {
     }
     private synchronized void resetDevice() {
         generation++; client=""; device=""; displayCode=""; validUntil=0;
+        deviceGist=false; syncIndex=null;
     }
     synchronized String activationCode(int ticket) {
         return ticket==generation && validUntil>android.os.SystemClock.elapsedRealtime() ? displayCode : "";
     }
-    private JSONObject connect(String token, boolean remember, int gen) throws Exception {
+    private JSONObject connect(String token, boolean remember, int gen, boolean gist, String expectedLogin) throws Exception {
         if (!token.matches("[A-Za-z0-9_.-]{12,512}")) return response(401,false);
-        JSONObject profile = send(API+"/user", "GET", token, null);
+        JSONObject profile = send(API+"/user", "GET", token, null, gist);
         if (profile.getInt("status") != 200) return profile;
         String name = profile.getJSONObject("data").getString("login");
         synchronized(this) {
             if (gen != generation) return response(409,false);
+            if (gist && !expectedLogin.isEmpty() && !expectedLogin.equalsIgnoreCase(name)) {
+                resetDevice();
+                return response(409,false);
+            }
             SharedPreferences.Editor edit = store.edit().clear();
             if (remember) {
                 Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
@@ -71,6 +85,7 @@ final class GitHubSession {
     private JSONObject run(String action, JSONObject p) throws Exception {
         final String secret, code, clientId, user;
         final int gen;
+        final boolean gist;
         synchronized(this) {
             if (action.equals("current")) return current();
             if (action.equals("cancel") || action.equals("logout")) {
@@ -81,16 +96,18 @@ final class GitHubSession {
                 }
                 return current();
             }
+            gist=action.equals("begin") ? Boolean.TRUE.equals(p.opt("gist")) : deviceGist;
+            if (action.equals("begin") && gist && p.has("as") && !login.equals(p.opt("as"))) return response(401,false);
             if (action.equals("begin") || action.equals("token")) resetDevice();
             secret=bearer; user=login; code=device; clientId=client; gen=generation;
         }
-        if (action.equals("token")) return connect(p.getString("token"),p.optBoolean("remember"),gen);
+        if (action.equals("token")) return connect(p.getString("token"),p.optBoolean("remember"),gen,false,"");
         if (action.equals("begin")) {
             String id = p.optString("client", "").trim();
             if (id.isEmpty()) id=DEFAULT_CLIENT;
             if (!id.matches("[A-Za-z0-9]{8,100}")) return response(400,false);
             JSONObject result = send("https://github.com/login/device/code", "POST", "", new JSONObject()
-                .put("client_id",id).put("scope","public_repo read:discussion"));
+                .put("client_id",id).put("scope",gist ? "public_repo read:discussion gist" : "public_repo read:discussion"));
             if (result.getInt("status")!=200) return result;
             JSONObject data = result.optJSONObject("data");
             if (data==null || !data.has("device_code") || !"https://github.com/login/device".equals(data.optString("verification_uri"))) return response(400,false);
@@ -99,7 +116,7 @@ final class GitHubSession {
             if(!visible.matches("[A-Z0-9]{4}-[A-Z0-9]{4}") || ttl<=0) return response(400,false);
             synchronized(this) {
                 if (generation!=gen) return response(409,false);
-                client=id; device=data.getString("device_code");
+                client=id; device=data.getString("device_code"); deviceGist=gist;
                 displayCode=visible;validUntil=android.os.SystemClock.elapsedRealtime()+ttl*1000L;
             }
             return response(200,new JSONObject().put("user_code",visible).put("ticket",gen)
@@ -112,8 +129,21 @@ final class GitHubSession {
             if (result.getInt("status")!=200) return result;
             JSONObject data = result.optJSONObject("data");
             if (data == null) return response(400,false);
-            if (data.has("access_token")) return connect(data.getString("access_token"),p.optBoolean("remember"),gen);
+            if (data.has("access_token")) return connect(data.getString("access_token"),p.optBoolean("remember"),gen,gist,user);
             return response(200, new JSONObject().put("error",data.optString("error","unknown")));
+        }
+        if (action.equals("syncList") || action.equals("syncRead") || action.equals("syncWrite")) {
+            if (secret.isEmpty() || user.isEmpty() || !user.equals(p.opt("as"))) return response(401,false);
+            // Serialize sync operations without holding the login lock over the network.
+            synchronized(syncLock) {
+                try {
+                    JSONObject data=sync(action,p,secret,user,gen);
+                    synchronized(this) {
+                        checkSession(gen);
+                        return response(200,data);
+                    }
+                } catch (SyncFailure e) { return response(e.status,false); }
+            }
         }
         if (!action.equals("api") || secret.isEmpty() || !user.equals(p.optString("as"))) return response(401,false);
         String method = p.getString("method"), path = p.getString("path");
@@ -138,7 +168,161 @@ final class GitHubSession {
         if (!allowed) return response(403,false);
         return send(API+path,method,secret,body);
     }
+
+    // Sync never accepts a caller-supplied URL, filename, visibility, or JSON body.
+    // Only a complete inventory for this login can authorize a subsequent write.
+    private static final String SYNC_DESC="XiaoGit encrypted sync v1";
+    private static final String SYNC_PREFIX="xiaogit-sync-v1-";
+    private static final int SYNC_LIMIT=500000;
+    private static final class SyncFailure extends Exception {
+        final int status;
+        SyncFailure(int status) { this.status=status; }
+    }
+    private static final class SyncIndex {
+        final String uid;
+        final HashMap<String,String> devices=new HashMap<>();
+        final HashMap<String,byte[]> read=new HashMap<>();
+        SyncIndex(String uid) { this.uid=uid; }
+    }
+    private synchronized void checkSession(int gen) throws SyncFailure {
+        if (gen!=generation || bearer.isEmpty() || login.isEmpty()) throw new SyncFailure(409);
+    }
+    private JSONObject syncRequest(String secret,int gen,String path,String method,JSONObject body) throws Exception {
+        checkSession(gen);
+        JSONObject result=send(API+path,method,secret,body,true);
+        checkSession(gen);
+        int status=result.getInt("status");
+        if (status!=(method.equals("POST") ? 201 : 200)) throw new SyncFailure(status>=200 && status<300 ? 412 : status);
+        return result;
+    }
+    private static String uidOf(JSONObject user) throws SyncFailure {
+        Object id=user==null ? null : user.opt("id");
+        if (!(id instanceof Long || id instanceof Integer) || ((Number)id).longValue()<=0) throw new SyncFailure(412);
+        return id.toString();
+    }
+    private static String gistId(JSONObject gist) throws SyncFailure {
+        Object id=gist==null ? null : gist.opt("id");
+        if (!(id instanceof String) || !((String)id).matches("[0-9a-f]{1,64}")) throw new SyncFailure(412);
+        return (String)id;
+    }
+    private static String filename(String device) { return SYNC_PREFIX+device+".txt"; }
+    private static boolean truncated(JSONObject data) {
+        return data.has("truncated") && !Boolean.FALSE.equals(data.opt("truncated"));
+    }
+    // A renamed/corrupted sync record must not be mistaken for a fresh account.
+    private static String identify(JSONObject gist,String uid,boolean listing) throws SyncFailure {
+        JSONObject files=gist.optJSONObject("files");
+        if (files==null || truncated(gist)) throw new SyncFailure(412);
+        boolean ours=SYNC_DESC.equalsIgnoreCase(gist.optString("description","").trim());
+        String name="";
+        Iterator<String> names=files.keys();
+        while (names.hasNext()) {
+            name=names.next();
+            if (name.toLowerCase(Locale.ROOT).startsWith(SYNC_PREFIX)) ours=true;
+        }
+        if (!ours && listing) return null;
+        if (!SYNC_DESC.equals(gist.opt("description")) || !Boolean.FALSE.equals(gist.opt("public")) ||
+                !uid.equals(uidOf(gist.optJSONObject("owner"))) || files.length()!=1 ||
+                !name.matches(SYNC_PREFIX+"[0-9a-f]{32}[.]txt")) throw new SyncFailure(412);
+        JSONObject file=files.optJSONObject(name);
+        if (file==null || !name.equals(file.opt("filename")) || truncated(file)) throw new SyncFailure(412);
+        Object size=file.opt("size");
+        if (!(size instanceof Long || size instanceof Integer) || ((Number)size).longValue()<=0) throw new SyncFailure(412);
+        if (((Number)size).longValue()>SYNC_LIMIT) throw new SyncFailure(413);
+        return name.substring(SYNC_PREFIX.length(),SYNC_PREFIX.length()+32);
+    }
+    private static boolean base64(String text,int length) {
+        if (text.isEmpty() || text.length()%4!=0) return false;
+        try {
+            byte[] data=Base64.decode(text,Base64.NO_WRAP);
+            return (length==0 ? data.length>=16 : data.length==length) &&
+                Base64.encodeToString(data,Base64.NO_WRAP).equals(text);
+        } catch (IllegalArgumentException invalid) { return false; }
+    }
+    private static String envelope(Object raw) throws SyncFailure {
+        if (!(raw instanceof String)) throw new SyncFailure(412);
+        String value=(String)raw;
+        if (value.length()>SYNC_LIMIT) throw new SyncFailure(413);
+        // Canonical standard Base64; fixed-width delimiters, no recursive regex on ciphertext.
+        if (value.length()<71 || !value.startsWith("XGS1.") || value.charAt(29)!='.' || value.charAt(46)!='.' ||
+                !base64(value.substring(5,29),16) || !base64(value.substring(30,46),12) || !base64(value.substring(47),0))
+            throw new SyncFailure(412);
+        return value;
+    }
+    private static String checkedContent(JSONObject gist,String uid,String id,String device) throws SyncFailure {
+        if (!id.equals(gistId(gist)) || !device.equals(identify(gist,uid,false))) throw new SyncFailure(412);
+        JSONObject file=gist.optJSONObject("files").optJSONObject(filename(device));
+        String value=envelope(file.opt("content"));
+        if (!Boolean.FALSE.equals(file.opt("truncated")) || file.optLong("size")!=value.length()) throw new SyncFailure(412);
+        return value;
+    }
+    private JSONObject inventory(String secret,String login,int gen) throws Exception {
+        synchronized(this) { checkSession(gen); syncIndex=null; }
+        JSONObject profile=syncRequest(secret,gen,"/user","GET",null).optJSONObject("data");
+        if (profile==null || !login.equalsIgnoreCase(profile.optString("login",""))) throw new SyncFailure(409);
+        SyncIndex index=new SyncIndex(uidOf(profile));
+        HashSet<String> seen=new HashSet<>();
+        JSONArray items=new JSONArray();
+        for (int page=1;page<=5;page++) {
+            JSONObject result=syncRequest(secret,gen,"/gists?per_page=100&page="+page,"GET",null);
+            JSONArray rows=result.optJSONArray("data");
+            if (rows==null || rows.length()>100) throw new SyncFailure(412);
+            for (int i=0;i<rows.length();i++) {
+                JSONObject gist=rows.optJSONObject(i);
+                String id=gistId(gist);
+                if (!seen.add(id)) throw new SyncFailure(412);
+                String device=identify(gist,index.uid,true);
+                if (device==null) continue;
+                if (index.devices.put(device,id)!=null) throw new SyncFailure(412);
+                items.put(new JSONObject().put("id",id).put("device",device));
+            }
+            if (!result.optBoolean("more",rows.length()==100)) break;
+            if (page==5) throw new SyncFailure(413);
+        }
+        synchronized(this) { checkSession(gen); syncIndex=index; }
+        return new JSONObject().put("uid",index.uid).put("items",items);
+    }
+    private JSONObject sync(String action,JSONObject params,String secret,String user,int gen) throws Exception {
+        if (action.equals("syncList")) return inventory(secret,user,gen);
+        final boolean write=action.equals("syncWrite");
+        final SyncIndex index;
+        synchronized(this) { checkSession(gen); index=syncIndex; }
+        if (index==null || !index.uid.equals(params.opt("uid"))) throw new SyncFailure(409);
+        if (!(params.opt("device") instanceof String) || !(params.opt("id") instanceof String)) throw new SyncFailure(400);
+        String device=params.getString("device"),id=params.getString("id");
+        if (!device.matches("[0-9a-f]{32}") || (!write && id.isEmpty()) ||
+                (!id.isEmpty() && !id.matches("[0-9a-f]{1,64}"))) throw new SyncFailure(400);
+        String known=index.devices.get(device);
+        if (id.isEmpty() ? known!=null : !id.equals(known)) throw new SyncFailure(412);
+        String value=write ? envelope(params.opt("content")) : null;
+        if (write) {
+            // A failed/ambiguous write consumes this inventory too. Never replay a POST/PATCH.
+            if (index.read.size()!=index.devices.size()) throw new SyncFailure(412);
+            synchronized(this) { checkSession(gen); syncIndex=null; }
+        }
+        if (!id.isEmpty()) {
+            JSONObject gist=syncRequest(secret,gen,"/gists/"+id,"GET",null).optJSONObject("data");
+            String previous=checkedContent(gist,index.uid,id,device);
+            byte[] digest=MessageDigest.getInstance("SHA-256").digest(bytes(previous));
+            if (!write) {
+                index.read.put(device,digest);
+                return new JSONObject().put("id",id).put("content",previous);
+            }
+            if (!Arrays.equals(index.read.get(device),digest)) throw new SyncFailure(412);
+        }
+        boolean create=id.isEmpty();
+        JSONObject body=new JSONObject().put("files",new JSONObject().put(filename(device),new JSONObject().put("content",value)));
+        if (create) body.put("public",false).put("description",SYNC_DESC);
+        JSONObject saved=syncRequest(secret,gen,create ? "/gists" : "/gists/"+id,create ? "POST" : "PATCH",body).optJSONObject("data");
+        if (create) id=gistId(saved);
+        if (!value.equals(checkedContent(saved,index.uid,id,device))) throw new SyncFailure(412);
+        return new JSONObject().put("id",id).put("content",value);
+    }
+
     private JSONObject send(String url,String method,String token,JSONObject body) throws Exception {
+        return send(url,method,token,body,false);
+    }
+    private JSONObject send(String url,String method,String token,JSONObject body,boolean sync) throws Exception {
         HttpURLConnection c=(HttpURLConnection)new URL(url).openConnection();
         try {
             c.setConnectTimeout(10000); c.setReadTimeout(20000); c.setUseCaches(false); c.setInstanceFollowRedirects(false);
@@ -153,6 +337,14 @@ final class GitHubSession {
             int status=c.getResponseCode();
             if (status==204) return response(status,true);
             if (status<200 || status>=300) return response("0".equals(c.getHeaderField("X-RateLimit-Remaining")) ? 429 : status,false);
+            if (sync) {
+                String scopes=c.getHeaderField("X-OAuth-Scopes");
+                if (scopes!=null) {
+                    boolean granted=false;
+                    for (String scope:scopes.split("[,\\s]+")) if (scope.equals("gist")) granted=true;
+                    if (!granted) return response(403,false);
+                }
+            }
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             try (InputStream in=c.getInputStream()) {
                 byte[] buf=new byte[8192]; int n;
@@ -161,7 +353,12 @@ final class GitHubSession {
                     out.write(buf,0,n);
                 }
             }
-            return response(status,new JSONTokener(out.toString("UTF-8")).nextValue());
+            JSONObject result=response(status,new JSONTokener(out.toString("UTF-8")).nextValue());
+            if (sync) {
+                String links=c.getHeaderField("Link");
+                if (links!=null) result.put("more",links.contains("rel=\"next\"") || links.contains("rel=next"));
+            }
+            return result;
         } finally { c.disconnect(); }
     }
 }

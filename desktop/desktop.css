@@ -1,0 +1,15 @@
+body {font-family:'Segoe UI','Microsoft YaHei UI','Noto Sans CJK SC',sans-serif;}
+header .pc-sync {background:#edf3ff;color:#294776;letter-spacing:.02em;white-space:nowrap;padding:10px 14px;font-weight:600;}
+header .pc-sync:hover {background:#dce8ff;}
+header .account {gap:9px;}
+header .status {max-width:136px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+header #search {left:43%;width:min(36vw,560px);}
+@media(max-width:1250px){header .status{display:none;}header #search{width:32vw;left:44%;}}
+@media(max-width:950px){header .avatar{display:none;}header #search{left:45%;}}
+#syncPanel {width:min(92vw,550px);max-height:85vh;}
+#syncPanel .gh-body {padding:24px 28px;}
+#syncPanel .gh-top {padding:16px 28px;}
+#syncPanel input[type=password] {font:inherit;}
+#syncPanel small {font-size:14px;}
+#syncPanel .gh-body p {margin:0;}
+button:focus-visible,a:focus-visible {outline:2px solid #365bd5;outline-offset:2px;}

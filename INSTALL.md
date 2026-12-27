@@ -1,4 +1,8 @@
-# 让 AI 在电脑上部署小Git书
+# 在电脑上使用小Git书
+
+Windows 10 / 11 x64 推荐[下载桌面便携版](https://github.com/duanju9/xiaogit/releases/latest)，全部解压后双击 `XiaoGit.exe`。需要和安卓设备同步时请使用桌面版，不是网页预览。详见[桌面说明](desktop/README.md)。
+
+## 可选：部署本地网页服务
 
 用户可以直接把下面这段话交给有终端权限的 AI 助手。
 
