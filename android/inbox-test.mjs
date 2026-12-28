@@ -1,5 +1,6 @@
 // The signed build's WebView assets, no real update, subscription, model or account traffic.
 import assert from 'node:assert/strict';
+import {navigate} from './ui-nav.mjs';
 import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 const {chromium} = createRequire(import.meta.url)('playwright');
@@ -42,20 +43,31 @@ try {
     const real = Date.now;
     window.advance = 0;
     Date.now = () => real()+window.advance;
-    window.XGitBridge={has:()=>false,saved:()=>false,clear:()=>{},github:(id,op)=>{
+    window.releaseChecks=[];
+    window.XGitBridge={has:()=>false,saved:()=>false,clear:()=>{},github:(id,op,raw)=>{
+      if(op==='publicGet' && sessionStorage.signed){
+        const request=JSON.parse(raw);
+        if(request.as!==sessionStorage.signed)throw Error('unexpected account');
+        if(request.path.startsWith('/search/repositories?'))return queueMicrotask(()=>xgitReply(id,200,btoa(JSON.stringify({status:200,data:{items:[]}}))));
+        if(request.path.endsWith('/releases?per_page=30'))window.releaseChecks.push(request);
+        return queueMicrotask(()=>xgitReply(id,200,btoa(JSON.stringify({status:401}))));
+      }
       if(!['current','logout'].includes(op))throw Error('unexpected account call');
-      queueMicrotask(()=>xgitReply(id,200,btoa(JSON.stringify({status:200,data:{login:''}}))));
+      if(op==='logout')delete sessionStorage.signed;
+      const login=sessionStorage.signed || '';
+      queueMicrotask(()=>xgitReply(id,200,btoa(JSON.stringify({status:200,data:{login}}))));
     }};
   });
   const click = s => p.locator(s).first().click();
   const cmd = name => click(`[data-cmd=${name}]`);
-  const settings = () => click('aside [data-nav="设置"]');
+  const settings = () => navigate(p,'设置');
   const checkDone = () => p.waitForFunction(()=>!document.querySelector('[data-cmd=refresh]')?.disabled);
   const step = () => p.evaluate(()=>{window.advance+=120000;});
-  await p.goto(origin+'/index.html'); await click('article h3');
+  await p.goto(origin+'/index.html'); await click('article .art');
   assert.equal(calls.length,0);
   await click('[data-act=watch]');await p.waitForFunction(()=>document.querySelector('[data-watch]')?.textContent.includes('已订阅'));
   await click('[data-act=watch]');await p.waitForSelector('.release-sub');
+  assert.match(await p.textContent('#releaseBox [data-release-channel]'),/未登录/);
   assert.equal(await p.locator('.release-entry.is-new').count(),0);
   revision = 2; await step(); await cmd('refresh'); await p.waitForSelector('.release-entry.is-new');
   assert.equal(await p.locator('.release-entry').count(),1);
@@ -92,6 +104,13 @@ try {
   await p.reload(); await settings(); assert.equal(appCalls(),2);
   assert.equal(await p.isChecked('#androidUpdate input'),true);
   assert.ok(calls.length>=5 && calls.every(c=>c.method==='GET'&&!c.auth&&!c.cookie));
+  const publicCalls = calls.length;
+  await p.evaluate(()=>{ sessionStorage.signed='fixture'; }); await p.reload(); await settings();
+  assert.match(await p.textContent('#androidUpdate [data-release-channel]'),/官方 API · 已登录/);
+  await click('#androidUpdate button');
+  await p.waitForFunction(()=>document.querySelector('#androidUpdate [role=status]').textContent.includes('401'));
+  assert.deepEqual(await p.evaluate(()=>releaseChecks.map(({path,as})=>[path,as])),[['/repos/duanju9/XiaoGitPlus/releases?per_page=30','fixture']]);
+  assert.equal(calls.length,publicCalls);
   await click('#clearData'); await click('#confirmErase'); await p.waitForSelector('#notice[open]');
   assert.equal(await p.evaluate(()=>localStorage.getItem('xgit.android.check.v1')),null);
   assert.equal(await p.evaluate(()=>localStorage.getItem(xgitReleases.key)),null);

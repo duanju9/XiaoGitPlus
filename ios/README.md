@@ -1,6 +1,8 @@
-# 小Git书增强版 · iOS 1.1.13 测试版
+# 小Git书增强版 · iOS 2.1.1 测试版
 
 适配 iOS / iPadOS 16.4 及以上的 ARM64 设备。未签名 IPA 不能在 Safari 或「文件」中直接点击安装。它不是 App Store 或 TestFlight 发行版。未在真实 Apple 设备上签名、启动或验证。
+
+[下载 Xcode 工程（推荐）](https://github.com/duanju9/XiaoGitPlus/releases/download/v2.1.1/XiaoGitPlus-2.1.1-Xcode.zip) · [未签名 IPA](https://github.com/duanju9/XiaoGitPlus/releases/download/v2.1.1/XiaoGitPlus-2.1.1-iOS-unsigned.ipa) · [SHA-256](https://github.com/duanju9/XiaoGitPlus/releases/download/v2.1.1/SHA256SUMS.txt)
 
 ## 在自己的 Mac 上签名并安装
 
@@ -11,6 +13,7 @@
 
 ## 功能与边界
 
+- 2.1.1（构建号 28）：支持中文别名、仓库及指定路径直达、分支和社区维护版差异、固定提交阅读、项目分类与资料核验。登录后通过当前账号的 GitHub 官方 API 读取，失败不退回匿名访问；登录时的活跃榜按近期推送项目的总 Star 排序，不是 Trending 原榜。
 - 发现、搜索、收藏、热榜、仓库文档和源码阅读、项目问答与对比、流式回答和 Mermaid 图。内置英译简中模型，获取新内容仍需联网。英文原文与译文可切换，内存不足时优先切到原文。
 - AI 接口需自己配置，必须支持 HTTPS、OpenAI 兼容格式和跨域访问。提问会将资料摘录交给指定接口，可能产生费用。仅在本次页面运行期间保留密钥。
 - 公开内容无需登录。可选 GitHub 账号只支持当前会话使用的个人访问令牌，请按最小权限授权。未接入安卓端设备码登录、Gist 同步、密钥持久保存；网页外链交给系统打开，不提供安卓外链翻译。iOS 版暂不承诺与安卓功能完全一致。

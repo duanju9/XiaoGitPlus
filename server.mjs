@@ -48,6 +48,7 @@ async function translate(req, send) {
 const files = {
   "/": "public/index.html",
   "/app.js": "public/app.js",
+  "/github.js": "github.mjs",
   "/style.css": "public/style.css",
   "/reader.css": "public/reader.css",
   "/extras.css": "public/extras.css",

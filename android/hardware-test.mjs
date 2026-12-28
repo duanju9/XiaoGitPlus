@@ -60,25 +60,47 @@ const alt=await app.load(id,{refresh:true});assert.equal(alt.readmePath,'rEaDmE.
 files.clear();dirs.set('',entries([],['docs']));dirs.set('docs',entries(['docs/READme.RST']));files.set('docs/READme.RST','Nested main guide.');
 assert.equal((await app.load(id,{refresh:true})).readmePath,'docs/READme.RST');
 
-// First signed-in read must bypass an anonymous cache. Simulate account.request, never a personal account.
-const apiCalls=[];let signed=false;
+// The account gateway maps raw-shaped inputs to authenticated /contents calls.
+// The browser fetch and HTML directory bridge must not run while signed in.
+const apiCalls=[],api=`https://api.github.com/repos/${id}`;let signed=false,html=0;
 const official='Raspberry Pi 正式文档：设备说明';
-const xgitAccount={user:()=>signed?{login:'test'}:null,request:async path=>{
-  apiCalls.push(path);
-  if(path===`/repos/${id}/readme`)return {type:'file',path:'README.mdx',encoding:'base64',content:Buffer.from(official).toString('base64'),download_url:'https://outside.test/ignore'};
-  if(path===`/repos/${id}/git/trees/HEAD?recursive=1`)return {tree:[{type:'blob',path:'Screen/README.md'},{type:'blob',path:'Scripts/fake.sh',mode:'120000'}]};
+const xgitAccount={user:()=>signed?{login:'test'}:null,githubFetch:async (url,init)=>{
+  if(!signed)return mock(url,init);
+  apiCalls.push(url);
+  if(url===api+'/readme')return Response.json({type:'file',path:'README.mdx',encoding:'base64',content:Buffer.from(official).toString('base64'),download_url:'https://outside.test/ignore'});
+  if(url===api+'/git/trees/HEAD?recursive=1')return Response.json({tree:[{type:'blob',path:'Screen/README.md'},{type:'blob',path:'Scripts/fake.sh',mode:'120000'}]});
+  if(url===home+'Screen/README.md')return new Response('Official display guide');
   throw Error('unexpected route');
 }};
-const account=make(mock,{xgitAccount});files.clear();files.set('README.mdx',root);files.set('Screen/README.md','Display guide');
+const bridge={directory:async()=>{html++;return entries(['anonymous.txt']);}};
+const account=make(mock,{xgitAccount,xgitMobile:bridge});files.clear();files.set('README.mdx',root);files.set('Screen/README.md','Anonymous display guide');
 assert.equal(await account.readme(id),root);signed=true;requests.length=0;
 const authed=await account.load(id,{deep:true});
 assert.equal(authed.readmeSource,'api');assert.equal(authed.readme,official);assert.equal(authed.readmePath,'README.mdx');
-assert.deepEqual(apiCalls,[`/repos/${id}/readme`,`/repos/${id}/git/trees/HEAD?recursive=1`]);
-assert.deepEqual(requests,[home+'Screen/README.md']);assert.equal(await account.readme(id),official);
-assert.equal((await account.load(id)).readmeSource,'cache');assert.equal(apiCalls.length,2);
-account.clear();assert.equal(await account.readme(id),official);assert.equal(apiCalls.length,3);
-xgitAccount.request=async()=>{throw Error('offline');};assert.equal((await account.load(id,{refresh:true})).readmeSource,'raw');
-console.log('PASS: MDX, real filename lookup, nested guides, hardware docs vs scripts, link safety, budgets, authenticated README/tree, fallback');
+assert.deepEqual(apiCalls,[api+'/readme',api+'/git/trees/HEAD?recursive=1',home+'Screen/README.md']);
+assert.equal(authed.files[0].text,'Official display guide');assert.equal(await account.readme(id),official);
+assert.equal((await account.load(id)).readmeSource,'cache');assert.equal(apiCalls.length,3);
+account.clear();assert.equal(await account.readme(id),official);assert.equal(apiCalls.length,4);
+xgitAccount.githubFetch=async url=>{apiCalls.push(url);throw Error('offline');};
+const unavailable=await account.load(id,{refresh:true,deep:true});
+assert.equal(unavailable.readme,'');assert.equal(unavailable.status,0);assert.equal(apiCalls.length,5);
+assert.deepEqual(requests,[]);assert.equal(html,0);
+
+// The collection's special nested guide and every sample also use the gateway.
+const vst='airwindows/airwindows',prefix=`https://raw.githubusercontent.com/${vst}/HEAD/`,sampled=[];
+xgitAccount.githubFetch=async url=>{
+  sampled.push(url);
+  if(url===prefix+'plugins/LinuxVST/README.md')return new Response('# Guide\nAn audio plug-in for a DAW.');
+  if(url===prefix+'what.txt')return new Response('Plug-in collection.');
+  if(url===prefix+'plugins/LinuxVST/CMakeLists.txt')return new Response('project(ADClip7)');
+  if(url.startsWith(prefix+'plugins/LinuxVST/src/ADClip7/'))return new Response('void processReplacing() {}');
+  return denied();
+};
+const audio=await account.load(vst,{deep:true,question:'介绍源码架构'});
+assert.equal(audio.readmeSource,'api');assert.equal(audio.readmePath,'plugins/LinuxVST/README.md');
+assert.equal(audio.files.length,5);assert.equal(sampled.length,6);assert.equal(new Set(sampled).size,6);
+assert.match(audio.sampleScope,/ADClip7/);assert.deepEqual(requests,[]);assert.equal(html,0);
+console.log('PASS: MDX, nested guides, hardware and plugin samples, signed-in README/tree/files, cache isolation and network failure');
 
 if(process.argv.includes('--live')) {
   const publicFetch=(url,init)=>{

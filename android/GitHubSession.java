@@ -26,9 +26,10 @@ final class GitHubSession {
     private final Callable<SecretKey> deviceKey;
     private String bearer = "", login = "", device = "", client = "";
     private String displayCode = "";
-    private boolean deviceGist;
+    private boolean deviceGist, restoreFailed;
     private final Object syncLock = new Object();
     private SyncIndex syncIndex;
+    private GitHubPublic publicReads = new GitHubPublic();
     private long validUntil;
     private int generation;
     GitHubSession(SharedPreferences prefs, Callable<SecretKey> key) {
@@ -38,19 +39,26 @@ final class GitHubSession {
             c.init(Cipher.DECRYPT_MODE, deviceKey.call(), new GCMParameterSpec(128, Base64.decode(store.getString("iv", ""), 2)));
             c.updateAAD(bytes("github-v1"));
             JSONObject saved = new JSONObject(new String(c.doFinal(Base64.decode(store.getString("data", ""), 2)), StandardCharsets.UTF_8));
-            login = saved.getString("login"); bearer = saved.getString("token");
-        } catch (Exception ignored) { store.edit().clear().commit(); }
+            String name=saved.getString("login"), token=saved.getString("token");
+            if (name.isEmpty() || token.isEmpty()) throw new JSONException("Incomplete stored login");
+            login=name; bearer=token;
+        } catch (Exception ignored) {
+            // A temporarily unavailable keystore is not a logout. Keep the
+            // encrypted record, and prevent anonymous requests until resolved.
+            restoreFailed=true;
+        }
     }
     private static byte[] bytes(String value) { return value.getBytes(StandardCharsets.UTF_8); }
     private static JSONObject response(int code, Object data) throws JSONException {
         return new JSONObject().put("status",code).put("data",data);
     }
     private synchronized JSONObject current() throws JSONException {
+        if (restoreFailed) return response(401,false);
         return response(200, new JSONObject().put("login", login).put("saved",store.contains("data")));
     }
     private synchronized void resetDevice() {
         generation++; client=""; device=""; displayCode=""; validUntil=0;
-        deviceGist=false; syncIndex=null;
+        deviceGist=false; syncIndex=null; publicReads=new GitHubPublic();
     }
     synchronized String activationCode(int ticket) {
         return ticket==generation && validUntil>android.os.SystemClock.elapsedRealtime() ? displayCode : "";
@@ -74,13 +82,25 @@ final class GitHubSession {
                 edit.putString("iv",Base64.encodeToString(c.getIV(),2)).putString("data",Base64.encodeToString(c.doFinal(data),2));
             }
             if (!edit.commit()) return response(507,false);
-            bearer=token; login=name; resetDevice();
+            bearer=token; login=name; restoreFailed=false; resetDevice();
             return current();
         }
     }
     String handle(String action, String raw) {
+        if ("publicGet".equals(action)) {
+            final GitHubPublic reader;
+            final int gen;
+            final String user,secret;
+            synchronized(this) { reader=publicReads; gen=generation; user=login; secret=bearer; }
+            // Do not hold the account lock over a metadata check or the actual read.
+            String result=reader.handle(raw,user,secret,()->currentSession(gen,user,secret));
+            return currentSession(gen,user,secret) ? result : "{\"status\":409,\"data\":false}";
+        }
         try { return run(action, new JSONObject(raw)).toString(); }
         catch (Exception ignored) { return "{\"status\":0}"; }
+    }
+    private synchronized boolean currentSession(int gen,String user,String secret) {
+        return gen==generation && login.equals(user) && bearer.equals(secret);
     }
     private JSONObject run(String action, JSONObject p) throws Exception {
         final String secret, code, clientId, user;
@@ -91,8 +111,8 @@ final class GitHubSession {
             if (action.equals("cancel") || action.equals("logout")) {
                 resetDevice();
                 if (action.equals("logout")) {
-                    bearer=""; login="";
                     if (!store.edit().clear().commit()) return response(507,false);
+                    bearer=""; login=""; restoreFailed=false;
                 }
                 return current();
             }

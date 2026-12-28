@@ -56,7 +56,7 @@ try {
   assert.equal(dialog(), null);
   assert.equal(notices.length, 9);
   reports.open(local);
-  assert.match(text(), /点下方按钮才会匿名读取公开 README 等文档，不使用登录账号/);
+  assert.match(text(), /GitHub 公开访问 · 未登录。点下方按钮才会读取公开 README 等文档/);
   assert.match(text(), /不调用 AI/);
   assert.equal(reports.snapshot(), null);
   assert.equal(reports.list().length, 0);
@@ -176,6 +176,34 @@ try {
   assert.match(text(), /推送日期未确认/); assert.match(text(), /归档状态未确认/); assert.match(text(), /许可未确认/);
   assert.ok(calls.every(call => call.url === api));
 
+  // The report still opts out of reader history, not out of authenticated
+  // GitHub reads. Neither channel nor account name enters the AI evidence.
+  const anonymous = calls.length, signed = [];
+  let epoch = 1, serve = () => Response.json(github), complete;
+  w.xgitAccount = {user:() => ({login:'fixture-user'}), channel:() => 'GitHub 官方 API · 已登录', epoch:() => epoch,
+    readError:code => `登录取材 ${code}`, githubFetch:async (url, opts) => { signed.push({url, opts}); return serve(); }};
+  w.dispatchEvent(new w.Event('xgit-account-changed'));
+  reports.open({id}); assert.match(text(), /官方 API · 已登录/); assert.doesNotMatch(text(), /匿名|不使用登录账号/);
+  await gather(true); assert.match(text(), /公开项目简介/); assert.ok(loads.at(-1).opts.anonymous);
+  assert.equal(signed[0].url, api); assert.equal(signed.length, 1);
+  click('ai'); assert.doesNotMatch(dialog().querySelector('details p').textContent, /fixture-user|已登录|匿名|私人/); click('cancel');
+  const gathered = loads.length;
+  for (const status of [401,403,409,429]) {
+    serve = () => Response.json(github, {status});
+    reports.open({id}); await gather(true);
+    assert.ok(text().includes(`登录取材 ${status}`)); assert.ok(!get('ai') && !get('save'));
+    assert.equal(loads.length, gathered);
+  }
+  research = () => ({id, status:403, issues:['secret network details']});
+  await gather(); assert.match(text(), /登录取材 403/); assert.doesNotMatch(text(), /secret network details/);
+  serve = () => new Promise(resolve => { complete = resolve; });
+  await gather(true);
+  epoch++; w.dispatchEvent(new w.Event('xgit-account-changed'));
+  assert.ok(signed.at(-1).opts.signal.aborted);
+  complete(Response.json(github)); await tick();
+  assert.equal(dialog(), null); assert.equal(loads.length, gathered+1); assert.equal(calls.length, anonymous);
+  delete w.xgitAccount;
+
   research = () => { throw Error('secret material error'); };
   reports.open({id}); await gather();
   assert.match(text(), /未取得公开正文/); assert.ok(!get('ai') && !get('save'));
@@ -230,5 +258,5 @@ try {
   assert.match(text(), /reading on Android/); assert.match(text(), /npm install reader/);
   assert.equal(prompts.length, count); assert.equal(reports.snapshot(), null);
   dialog().close(); assert.equal(w.document.querySelector('dialog'), null);
-  console.log('PASS: consent, public evidence, anonymous metadata limits, AI isolation, safe rendering, local cards, migration and stale operations');
+  console.log('PASS: consent, public evidence, signed and public metadata limits, AI isolation, safe rendering, local cards, migration and stale operations');
 } finally { w.close(); }

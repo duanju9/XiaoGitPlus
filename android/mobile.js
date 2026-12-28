@@ -43,11 +43,11 @@ window.xgitMobile = Object.freeze({
   github: (action, params = {}) => call("github", action, JSON.stringify(params)).then(r=>r.json()),
   translate: texts => window.xgitOffline.translate(texts),
 });
-window.xiaogitStandalone = async url => {
+window.xiaogitStandalone = async (url, signal) => {
   if (url === "/data.json") return (await fetch(url)).json();
   if (url === "/status") return { ready: false };
   const {pathname, searchParams} = new URL(url, location.origin);
-  return github(pathname, searchParams, readTrendNative);
+  return github(pathname, searchParams, readTrendNative, signal);
 };
 if (!AbortSignal.timeout) AbortSignal.timeout = ms => {
   const controller = new AbortController();
@@ -73,6 +73,7 @@ window.xgitBack = () => {
     if (modal.id === 'notice' && !document.querySelector('#firstChoices').hidden) return false;
     modal.close(); return true;
   }
+  if (window.xgitNavigationBack?.()) return true;
   const home = document.querySelector('aside [data-nav="发现"]');
   if (home && !home.classList.contains('active')) { home.click(); return true; }
   return false;

@@ -24,7 +24,6 @@ try{
       return route.fulfill({path:assets+u.pathname,headers:{'Content-Security-Policy':csp[u.pathname==='/diagram-worker.js'?0:u.pathname==='/translator-worker.js'?1:2]}});
     }
     if(u.href===address)return route.fulfill({body:html,headers:{'Content-Type':'text/html;charset=utf-8','Content-Security-Policy':"default-src 'none';script-src 'none';style-src 'unsafe-inline';base-uri 'none'"}});
-    if(u.href==='https://raw.githubusercontent.com/airwindows/airwindows/HEAD/what.txt')return route.fulfill({body:'Send a file from your computer to your phone.\n这是中文。\nnpm run demo',headers:{'Access-Control-Allow-Origin':'*','Content-Type':'text/plain'}});
     if(u.origin==='https://demo.example.org')return route.fulfill({contentType:'text/html',headers:{'Content-Security-Policy':"default-src 'none'; style-src 'none'; script-src 'none'"},body:`<!doctype html><meta name="viewport" content="width=device-width"><h1>Documentation</h1>
       <div id="intro">Send a file from your computer to your phone.</div><a href="/plugin">Download</a>
       <p>中文无需翻译</p><code>npm run demo</code><pre>Never translate this private code.</pre>
@@ -41,9 +40,11 @@ try{
     const respond=(id,data)=>queueMicrotask(()=>xgitReply(id,200,btoa(unescape(encodeURIComponent(JSON.stringify(data))))));
     window.XGitBridge={readingMode:m=>window.mode=m,has:()=>false,saved:()=>false,github(id,act,payload){
       const {path,method}=JSON.parse(payload);let data={login:'test'};
-      if(act==='api'){
-        if(method!=='GET')throw Error('unexpected account write');
+      if(act==='api' || act==='publicGet'){
+        if(act==='api'?method!=='GET':JSON.parse(payload).as!=='test' || method!==undefined)throw Error('unexpected account write');
         if(path.endsWith('/readme'))data={type:'file',encoding:'base64',content:md,path:'README.md'};
+        else if(path==='/repos/airwindows/airwindows/contents/what.txt?ref=HEAD' && act==='publicGet' && JSON.parse(payload).raw)data='Send a file from your computer to your phone.\n这是中文。\nnpm run demo';
+        else if(path.startsWith('/search/repositories?'))data={items:[]};
         else if(path.endsWith('/issues/4'))data={number:4,user:{login:'reader'},body:'Run `npm run demo` to start the server.\n\n```sh\nDO_NOT_TRANSLATE\n```\n\n这是中文，不需要翻译。',title:'How to start the server',comments:1};
         else if(path.includes('/comments'))data=[{id:1,user:{login:'abc'},body:'Please follow the instructions above.'}];
         else if(path.includes('/releases'))data=[{name:'Latest version',tag_name:'v1',body:'This version includes several important bug fixes.'}];
@@ -129,6 +130,7 @@ try{
   await page.evaluate(()=>xgitImmersive.original('original'));assert.ok(!await first('article.markdown-body .xbi-zh').isVisible());
   await page.evaluate(()=>xgitImmersive.original('zh'));assert.ok(!await first('article.markdown-body p .xbi-en').isVisible());
   assert.deepEqual(errors,[]);assert.equal(requests.filter(s=>s.endsWith('.bin')).length,2);
+  assert.ok(!requests.some(s=>s.startsWith('https://raw.githubusercontent.com/') || s.startsWith('https://api.github.com/')));
   assert.ok(!requests.some(s=>/localhost|127\.0\.0\.1|\/translate$|chat\/completions/.test(s)));
   console.log('PASS: no server, one APK model load, card, preview bridge, original page, modes, code blocks, retry, Issue, release, batches:',batches);
 }finally{await browser.close();}

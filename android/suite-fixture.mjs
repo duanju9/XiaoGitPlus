@@ -1,6 +1,7 @@
 import {createRequire} from 'node:module';
 import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
+import {touch,navigate} from './ui-nav.mjs';
 const {chromium}=createRequire(import.meta.url)('playwright');
 export const build=process.argv[2], origin='https://appassets.androidplatform.net';
 export async function fixture(test,{init,route,width=360,stages=[build]}={}) {
@@ -24,19 +25,19 @@ export async function fixture(test,{init,route,width=360,stages=[build]}={}) {
     await p.addInitScript(()=>{
       if(!sessionStorage.hasSeed && !localStorage.xgit) localStorage.xgit=JSON.stringify({ack:1,save:['test/core'],reading:'original',prompt:'not-for-export',syncBox:null});
       sessionStorage.hasSeed='yes';
-      window.XGitBridge={has:()=>false,saved:()=>false,clear:()=>{},github(id,op){
+      window.XGitBridge ??= {has:()=>false,saved:()=>false,clear:()=>{},github(id,op){
         if(!['current','logout'].includes(op))throw Error('unexpected account access');
         queueMicrotask(()=>xgitReply(id,200,btoa(JSON.stringify({status:200,data:{login:''}}))));
       }};
     });
     if(init) await p.addInitScript(init);
     await p.goto(origin+'/index.html');await p.waitForSelector('article');
-    const click=selector=>p.locator(selector).first().click();
+    const click=selector=>touch(p,selector);
     const upgrade=async()=>{
       assert.ok(++current<stages.length);
       await p.reload();await p.waitForSelector('article');
     };
-    await test({p,calls,click,upgrade,nav:name=>click('aside [data-nav="'+name+'"]')});
+    await test({p,calls,click,upgrade,nav:name=>navigate(p,name)});
     assert.deepEqual(errors,[]);
   } finally { await browser.close(); }
 }

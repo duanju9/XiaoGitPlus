@@ -1,11 +1,13 @@
-// Public release announcements. No account, Star, sync or model APIs here.
+// Public release announcements. Only the shared GitHub transport handles login.
 (() => {
   'use strict';
   const autoKey = 'xgit.android.check.v1';
   const sources = 'https://github.com/duanju9/XiaoGitPlus/releases';
   const version = document.querySelector('meta[name=xgit-android]')?.content;
+  const epoch = () => globalThis.xgitAccount?.epoch?.();
+  const channel = () => globalThis.xgitAccount?.channel?.() || 'GitHub 公开访问 · 未登录';
   const date = time => new Date(time).toLocaleString('zh-CN', {month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit'});
-  function create({storage, esc, toast, goToInbox, stopped}) {
+  function create({storage, esc, toast, goToInbox, stopped, allowed=()=>true}) {
     const api = window.xgitReleases.create(storage);
     const briefing=window.xgitBriefing?.create({rows:api.list,stopped,toast});
     let batch;
@@ -27,6 +29,7 @@
         detail.textContent = detailLabel(detail.dataset.watch);
       }
       if (!box?.isConnected) return;
+      box.querySelector('[data-release-channel]').textContent = channel();
       const rows = api.list();
       const entries = rows.flatMap(r => r.entries.map(entry => ({...entry, repo:r.repo})))
         .filter(entry => !onlyUnread || !entry.read)
@@ -55,24 +58,25 @@
     }
     async function run(task, progress) {
       if (busy || stopped()) return;
+      const session = epoch();
       busy = true;
       message = progress;
       refresh();
-      try { message = await task(); }
-      catch (e) { message = e.message || '检查失败，请稍后重试'; }
-      finally {
-        batch = null;
-        busy = false;
-        if (!stopped()) {
-          refresh();
-          if (document.querySelector('dialog[open] [data-watch]')) toast(message);
-        }
+      let result;
+      try { result = await task(); }
+      catch (e) { result = e?.message || '检查失败，请稍后重试'; }
+      if (session !== epoch()) return;
+      message = result; batch = null; busy = false;
+      if (!stopped()) {
+        refresh();
+        if (document.querySelector('dialog[open] [data-watch]')) toast(message);
       }
     }
     async function subscribe(repo, input) {
       if (tracked(repo)) return '此项目已在订阅列表中';
+      const session = epoch();
       await api.subscribe(repo);
-      if (input) input.value = '';
+      if (input && session === epoch()) input.value = '';
       return '已订阅，后续正式版将出现在「收藏 → 更新」';
     }
     function watch(repo) {
@@ -82,8 +86,8 @@
     }
     function mount(element) {
       box = element;
-      box.innerHTML = `<div class="row release-add"><input autocomplete="off" spellcheck="false" aria-label="公开 GitHub 仓库名或链接" maxlength="180" placeholder="作者/仓库 或链接"><button data-cmd="subscribe">订阅</button></div>
-        <small>首次订阅不标未读。手动检查最近 30 条发布中的正式版，1 分钟内复用结果。最多 20 个仓库，仅存本机，匿名访问 GitHub。</small>
+      box.innerHTML = `<div class="row release-add"><input autocomplete="off" spellcheck="false" aria-label="公开 GitHub 仓库名或链接" maxlength="4096" placeholder="作者/仓库 或链接"><button data-cmd="subscribe">订阅</button></div>
+        <small><span data-release-channel></span>。首次订阅不标未读。手动检查最近 30 条发布中的正式版，1 分钟内复用结果。最多 20 个仓库，订阅仅存本机。</small>
         <div class="release-results"></div>`;
       const input = box.querySelector('input');
       input.onkeydown = e => {
@@ -101,7 +105,16 @@
         if(busy)return;
         if(cmd==='briefing')return briefing.open();
         if (cmd === 'subscribe') {
-          const id = input.value.trim().replace(/^https:\/\/github\.com\//i,'').replace(/\/$/,'').replace(/\.git$/i,'');
+          const parsed=window.xgitFinder?.parse(input.value);
+          if(parsed && parsed.kind!=='repo'){
+            message='请只填写一个公开 GitHub 仓库名或链接。';return refresh();
+          }
+          const id=parsed?.id || input.value.trim().replace(/^https:\/\/github\.com\//i,'').replace(/\/$/,'').replace(/\.git$/i,'');
+          if(!allowed(id)){message='请检查仓库名或屏蔽设置。';return refresh();}
+          if(parsed && (parsed.href!=='https://github.com/'+id || !/^(?:https:\/\/github\.com\/)?[\w-]+\/[\w.-]+\/?$/i.test(input.value.trim()))) {
+            input.value=id;
+            message=`再次点订阅以确认：仅检查 ${id} 的正式发布，不跟踪分支更新。`;return refresh();
+          }
           return run(() => subscribe(id, input), '正在建立订阅…');
         }
         if (cmd === 'all' || cmd === 'unread') { onlyUnread = cmd === 'unread'; refresh(); return; }
@@ -116,13 +129,13 @@
           return;
         }
         if (cmd === 'check' || cmd === 'refresh') {
-          const task=batch={cancelled:false};
+          const task=batch={cancelled:false,session:epoch()};
           return run(async () => {
           const rows = cmd === 'check' ? [{repo}] : api.list();
           let count = 0, checked = 0;
           const failed=[];
           for (const row of rows) {
-            if (task.cancelled || stopped() || element !== box || !element.isConnected) break;
+            if (task.cancelled || task.session!==epoch() || stopped() || element !== box || !element.isConnected) break;
             task.repo=row.repo;
             message = `正在检查 ${checked+failed.length+1}/${rows.length} · ${row.repo}`;
             element.querySelector('[role=status]').textContent = message;
@@ -130,7 +143,7 @@
             catch (e) {
               if(task.cancelled)break;
               failed.push(`${row.repo}：${e.message}`);
-              if(api.error || /受限|频繁|存储|已停止|未保存/.test(e.message) || failed.length>=3)break;
+              if(api.error || [401,403,409,429].includes(e.status) || /受限|频繁|存储|已停止|未保存/.test(e.message) || failed.length>=3)break;
             }
           }
           return `${task.cancelled?'已停止。':''}已检查 ${checked}/${rows.length} 个项目，新增 ${count} 条正式版。${failed.length?'未完成：'+failed.join('；'):''}`;
@@ -147,6 +160,7 @@
     function showApp() {
       const panel = document.querySelector('#androidUpdate');
       if (!version || !panel) return;
+      panel.querySelector('[data-release-channel]').textContent = channel();
       const output = panel.querySelector('[role=status]');
       output.textContent = checking ? '正在检查 Android 正式版…' : appMessage;
       panel.querySelector('button').disabled = checking;
@@ -160,6 +174,7 @@
     }
     async function checkApp(automatic) {
       if (!version || checking || stopped()) return;
+      const session = epoch();
       if (preference()?.enabled === true) {
         try { storage.setItem(autoKey, JSON.stringify({enabled:true, checked:Date.now()})); }
         catch { if (automatic) return; }
@@ -169,12 +184,12 @@
       showApp();
       try {
         const result = await api.checkApp(version);
-        if (stopped()) return;
+        if (stopped() || session !== epoch()) return;
         latest = result?.newer ? result : null;
         appMessage = latest ? `发现 Android ${latest.version}` : result ? '未发现更高版本的 Android 正式包。' : '近期发布中未找到匹配的 Android 正式包。';
         if (automatic && latest && preference()?.enabled === true) toast(appMessage + '，请在设置查看');
-      } catch (e) { appMessage = e.message || '无法检查，请稍后重试'; }
-      finally { checking = false; if (!stopped()) showApp(); }
+      } catch (e) { if (session === epoch()) appMessage = e.message || '无法检查，请稍后重试'; }
+      finally { if (session === epoch()) { checking = false; if (!stopped()) showApp(); } }
     }
     function settings() {
       if (!version) return;
@@ -184,7 +199,7 @@
         <div class="row wrap"><button class="pill">检查新版</button><a data-xr-external target="_blank" rel="noopener noreferrer"></a></div>
         <p role="status"></p><details hidden><summary>更新说明</summary><p></p></details>
         <label><input type="checkbox">启动时检查新版（每天最多一次）</label>
-        <small>匿名检查 duanju9/XiaoGitPlus 的正式 APK。仅提示，不下载或安装；请核对包名 local.xiaogit.reader、版本及原签名，切勿卸载旧版。</small>`;
+        <small><span data-release-channel></span>。检查 duanju9/XiaoGitPlus 的正式 APK。仅提示，不下载或安装；请核对包名 local.xiaogit.reader、版本及原签名，切勿卸载旧版。</small>`;
       document.querySelector('#top .panel').prepend(panel);
       panel.onclick = e => e.stopPropagation();
       panel.querySelector('button').onclick = () => checkApp(false);
@@ -202,7 +217,17 @@
       const pref = preference();
       if (pref?.enabled === true && Date.now() - pref.checked >= 86400000) void checkApp(true);
     }
+    function accountChanged() {
+      if (batch) batch.cancelled = true;
+      batch = null;
+      message = busy ? '账号已切换，已停止检查。' : '';
+      appMessage = checking ? '账号已切换，已停止检查。' : '';
+      busy = checking = false; latest = null;
+      if (!stopped()) { refresh(); showApp(); }
+    }
+    window.addEventListener('xgit-account-changed', accountChanged);
     function clear() {
+      window.removeEventListener('xgit-account-changed', accountChanged);
       briefing?.close();
       api.stop();
       storage.removeItem(autoKey);

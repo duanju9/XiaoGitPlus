@@ -20,7 +20,7 @@ const mock = async (url, init) => {
   return typeof data === 'string' ? new Response(data) : Response.json(data);
 };
 function moduleFor(fetch, options = {}) {
-  const env = {fetch, localStorage, TextDecoder, AbortController, setTimeout, clearTimeout, ...options};
+  const env = {fetch, localStorage, TextDecoder, atob, AbortController, setTimeout, clearTimeout, ...options};
   runInNewContext(source, env);
   return env.xgitResearch;
 }
@@ -170,6 +170,105 @@ assert.ok(other.files.some(f=>f.path==='about.txt'));assert.ok(!scanned.includes
 const docsOnly=await plugin.load('other/collection',{fallbackDocs:true});assert.equal(docsOnly.files.length,1);assert.equal(docsOnly.files[0].kind,'doc');
 assert.equal((await plugin.load('other/collection')).files.length,0);
 console.log('PASS: nested plugin source, alternative text guide, README-only privacy boundary');
+
+// All signed reads must pass through the gateway, including raw-shaped inputs
+// (translated there to /contents raw mode). Never reuse guest/other-account data.
+{
+  const id='test/repo',ref='fix/Docs',sha='a'.repeat(40),root=api+'/contents/?ref=HEAD';
+  const tree=api+'/git/trees/HEAD?recursive=1',readme=api+'/readme',branch=api+'/git/ref/heads/'+ref;
+  const version=readme+'?ref='+sha,at=raw.replace('/HEAD/',`/${sha}/`);
+  const seen=[],leaks=[];
+  let who='reader-a',epoch=1,unknown=false,changed,mode='',stopAt='',status,paused,release;
+  const fail=()=>{leaks.push('fetch');throw Error('anonymous fetch forbidden');};
+  const bridge={directory:async()=>{leaks.push('HTML');return {items:[]};}};
+  const official={user:()=>who?{login:who}:null,epoch:()=>epoch,requiresApi:()=>!!who||unknown,
+    readError:s=>'官方读取失败 '+s,
+    githubFetch:async (url,init)=>{
+      if(!who&&!unknown)return fail();
+      seen.push({url,init});
+      if(unknown)throw Object.assign(Error('unknown session'),{status:401});
+      if(url===paused)return new Promise(resolve=>{release=resolve;});
+      if(url===stopAt){if(status===0)throw Error('private error body');return new Response(null,{status});}
+      if(url===api)return Response.json({private:false,full_name:id,default_branch:'main'});
+      if(url===branch)return Response.json({ref:'refs/heads/'+ref,object:{type:'commit',sha}});
+      if(url===readme||url===version)return Response.json({type:'file',encoding:'base64',path:'README.md',
+        content:Buffer.from(`Raspberry Pi guide ${mode || who} ${url===version?'snapshot':'current'}`).toString('base64')});
+      if(url===root)return Response.json([{type:'file',path:`${who}.txt`}]);
+      if(url===api+'/contents/?ref='+sha)return Response.json([{type:'file',path:'guide.txt'}]);
+      if(url===at+'guide.txt')return new Response('Snapshot guide only');
+      if(url===tree)return Response.json({tree:['src/core.py','src/driver.py','docs/manual.md'].map(path=>({type:'blob',path}))});
+      if(url.startsWith(raw)||url.startsWith(at))return new Response('Reader material: '+who+' '+url.split('/').pop());
+      return new Response(null,{status:404});
+    }};
+  const signed=moduleFor(fail,{xgitAccount:official,xgitMobile:bridge,
+    addEventListener:(type,fn)=>{if(type==='xgit-account-changed')changed=fn;}});
+  const requestURLs=()=>seen.splice(0).map(({url,init})=>{
+    assert.equal(init.credentials,'omit');assert.equal(init.redirect,'error');assert.ok(init.signal);
+    assert.deepEqual(Object.keys(init.headers),['Accept']);
+    assert.equal(init.headers.Accept,url.startsWith('https://raw.')?'application/vnd.github.raw+json':'application/vnd.github+json');
+    return url;
+  });
+  assert.equal((await signed.repository(id)).branch,'main');
+  assert.equal((await signed.list(id))[0].path,'reader-a.txt');
+  assert.match((await signed.file(id,'src/core.py',ref)).text,/reader-a/);
+  assert.deepEqual(requestURLs(),[api,root,branch,at+'src/core.py']);
+  const deep={deep:true,question:'代码架构',selected:['src/pin.py']};
+  const first=await signed.load(id,deep);
+  assert.equal(first.readmeSource,'api');assert.match(first.readme,/reader-a/);
+  assert.ok(first.files.some(f=>f.path==='src/pin.py'));
+  assert.ok(first.files.every(f=>f.url.startsWith('https://github.com/test/repo/blob/HEAD/')));
+  assert.deepEqual(new Set(requestURLs()),new Set([readme,tree,...['src/pin.py','src/core.py','src/driver.py','docs/manual.md'].map(p=>raw+p)]));
+  assert.equal((await signed.load(id,{deep:true,prior:first})).reused,true);
+  assert.deepEqual(requestURLs(),[]);
+  mode='fresh-card';
+  const standalone={anonymous:true,fallbackDocs:true,prior:first};
+  assert.match((await signed.load(id,standalone)).readme,/fresh-card/);
+  assert.match(await signed.readme(id),/reader-a/);assert.deepEqual(requestURLs(),[readme]);
+  assert.match((await signed.load(id,{...standalone,ref})).readme,/snapshot/);
+  assert.deepEqual(requestURLs(),[branch,version]);
+  stopAt=version;status=404;
+  const fallback=await signed.load(id,{...standalone,ref,sha});
+  assert.equal(fallback.files[0].text,'Snapshot guide only');
+  assert.deepEqual(requestURLs(),[version,api+'/contents/?ref='+sha,at+'guide.txt']);
+  stopAt=mode='';who='reader-b';epoch++;
+  assert.equal((await signed.list(id))[0].path,'reader-b.txt');
+  const second=await signed.load(id,{deep:true,prior:first});
+  assert.equal(second.reused,undefined);assert.match(second.readme,/reader-b/);
+  assert.doesNotMatch(JSON.stringify(second),/reader-a/);assert.ok(requestURLs().includes(tree));
+  assert.doesNotMatch(JSON.stringify([...storage]),/reader-a|reader-b|fresh-card/);
+  // A reauthorization of the very same name also creates a distinct session.
+  epoch++;mode='reauthorized';assert.match(await signed.readme(id),/reauthorized/);
+  assert.deepEqual(requestURLs(),[readme]);
+  for (status of [401,403,409,429,0]) {
+    for(const [url,options,expected] of [[readme,{...deep,refresh:true},[readme]],
+      [version,{...standalone,ref,sha},[version]],[tree,{...deep,refresh:true},[readme,tree]],
+      [raw+'src/pin.py',{...deep,refresh:true},[readme,tree,raw+'src/pin.py']]]) {
+      stopAt=url;
+      const result=await signed.load(id,options);
+      assert.equal(result.status,status);assert.ok(result.issues.join().includes(official.readError(status)));
+      assert.doesNotMatch(JSON.stringify(result),/private error body/);
+      assert.deepEqual(requestURLs(),expected);
+    }
+    stopAt=root;
+    await assert.rejects(signed.list(id,'','HEAD',true),e=>e.status===status);
+    assert.deepEqual(requestURLs(),[root]);
+  }
+  stopAt='';paused=branch;
+  const pending=signed.file(id,'guide.txt',ref);
+  const signal=seen.at(-1).init.signal;
+  who='';epoch++;changed();assert.ok(signal.aborted);
+  release(Response.json({ref:'refs/heads/'+ref,object:{type:'commit',sha}}));
+  await assert.rejects(pending,e=>e.status===409);assert.deepEqual(requestURLs(),[branch]);
+  unknown=true;epoch++;
+  await assert.rejects(signed.list(id),e=>e.status===401);
+  assert.equal((await signed.load(id,{...standalone,deep:true})).status,401);
+  assert.deepEqual(requestURLs(),[root,readme]);
+  const incomplete=moduleFor(fail,{xgitAccount:{user:()=>({login:'incomplete'}),request:async()=>{}},xgitMobile:bridge});
+  await assert.rejects(incomplete.readme(id),e=>e.status===401);
+  await assert.rejects(incomplete.list(id),e=>e.status===401);
+  assert.deepEqual(leaks,[]);
+  console.log('PASS: official gateway, signed sampling, detached cards, pinned fallback, no guest retries, epoch and unknown-account isolation');
+}
 
 if (process.argv.includes('--live')) {
   const live = moduleFor(fetch);

@@ -10,25 +10,227 @@
     422:'GitHub 未接受内容，请检查输入和仓库规则',429:'GitHub 请求已达限额，请稍后重试',507:'无法加密保存，请取消勾选后重试',
   };
   function error(status, message) { return Object.assign(Error(message || messages[status] || `GitHub 返回 ${status}`),{status}); }
-  let profile=null, session='', revision=0, attempt=0, timer, started=false;
+  let profile=null, session='', revision=0, attempt=0, timer, starting, initialized=false, unknown=false, expired=false;
+  let reads=new AbortController();
+  const checked=new Map(),quota=new Map();
   const native = () => window.xgitMobile?.github;
   async function invoke(action, data) {
     const result = await native()(action,data);
     if (!(result.status>=200 && result.status<300)) throw error(result.status);
     return result.data;
   }
-  function setProfile(p) {
+  function setProfile(p,failed=false) {
+    reads.abort(); reads=new AbortController(); checked.clear(); quota.clear(); unknown=failed; expired=false;
     revision++; profile = p?.login ? { login:p.login,saved:!!p.saved,avatar_url:`https://github.com/${p.login}.png?size=80` } : null;
     document.querySelector('#ghHome')?.classList.toggle('signed-in',!!profile);
     window.dispatchEvent(new Event('xgit-account-changed'));
   }
   const repoPattern = /^[a-zA-Z0-9-]+\/[a-zA-Z0-9_.-]+$/;
+  // Read-only public REST transport, separate from Star/Issue/GraphQL and Gist.
+  // A failed native session lookup is not evidence that the user signed out.
+  const requiresApi=()=>!!profile || unknown;
+  const channel=()=>unknown?'GitHub 登录状态未确认':expired?'GitHub 官方 API · 需重新登录':profile?'GitHub 官方 API · 已登录':'GitHub 公开访问 · 未登录';
+  function readError(status,bucket='core') {
+    if (unknown) return '无法确认 GitHub 登录状态，请重新打开应用或连接账号。';
+    if (status===401) return 'GitHub 授权无效或已过期（401），请在「设置 → GitHub 账号」退出后重新登录。';
+    if (status===403) return 'GitHub 拒绝访问（403），请检查仓库权限或稍后再试。';
+    if (status===429) {
+      const until=quota.get(bucket)?.until;
+      const when=until>Date.now()?new Date(until).toLocaleTimeString('zh-CN',{hour12:false})+' 后':'稍后';
+      return `GitHub ${profile?'登录账号':'未登录'}${bucket==='search'?'搜索':''}请求已达限额（429），请${when}再试。`;
+    }
+    return messages[status] || `GitHub 返回 ${status}`;
+  }
+  const apiRoot='https://api.github.com', rawRoot='https://raw.githubusercontent.com/';
+  const repoName=/^[a-z0-9][a-z0-9-]{0,38}\/(?!\.{1,2}$)[\w.-]{1,100}$/i;
+  const publicRepo=r=>r?.private===false && (r.visibility===undefined || r.visibility==='public') && typeof r.full_name==='string' && repoName.test(r.full_name) &&
+    (!r.owner || r.owner.login?.toLowerCase()===r.full_name.split('/')[0].toLowerCase()) && (!r.name || r.name.toLowerCase()===r.full_name.split('/')[1].toLowerCase());
+  function safePart(s,ref=false,branch=false) {
+    const text=decodeURIComponent(s);
+    return text.length>0 && text.length<=255 && !/[\\%?#\p{Cc}\p{Cf}\p{Cs}]/u.test(text) &&
+      (branch || !text.includes('/')) && text.split('/').every(v=>v && v!=='.' && v!=='..' &&
+        (!ref || !/^\.|\.$|\.lock$|[\s~^:*\[]|\.\.|@\{/i.test(v))) && encodeURIComponent(text)===s;
+  }
+  function readRoute(url) {
+    if(typeof url!=='string' || url.length>8300 || /[\s\\#]/u.test(url))throw error(400);
+    const raw=url.startsWith(rawRoot);
+    let path;
+    if(raw){
+      const m=url.slice(rawRoot.length).match(/^([^/]+\/[^/]+)\/(HEAD|[\da-fA-F]{40})\/(.+)$/);
+      if(!m)throw error(400);
+      path=`/repos/${m[1]}/contents/${m[3]}?ref=${m[2]}`;
+    } else if(url.startsWith(apiRoot+'/'))path=url.slice(apiRoot.length);
+    else throw error(403);
+    if(path.length>8192)throw error(400);
+    const search=path.match(/^\/search\/repositories\?per_page=24&page=(?:[1-9]|[1-3]\d|40)(?:&sort=(?:stars|updated))?&q=([^&]+)$/);
+    if(search){
+      const q=decodeURIComponent(search[1]);
+      if(!/^.{1,240} archived:false is:public$/.test(q) || !q.slice(0,-' archived:false is:public'.length).trim() || /[\p{Cc}\p{Cf}]/u.test(q) || encodeURIComponent(q)!==search[1])throw error(400);
+      return {path,bucket:'search',raw};
+    }
+    if(/^\/repositories\/[1-9]\d{0,15}$/.test(path))return {path,bucket:'core',raw};
+    const parts=path.match(/^\/repos\/([^/]+\/[^/?]+)(\/.*)?$/), repo=parts?.[1], sub=parts?.[2]||'';
+    if(!parts || !repoName.test(repo))throw error(400);
+    const file=sub.match(/^\/contents(?:\/(.*))?\?ref=(?:HEAD|[\da-fA-F]{40})$/);
+    const ref=sub.match(/^\/git\/(?:matching-refs\/(?:heads|tags)|ref\/heads)\/(.+)$/);
+    const branch=sub.match(/^\/branches\/(.+)$/);
+    const valid=file ? (file[1]?file[1].split('/').every(s=>safePart(s)):!raw) :
+      ref ? ref[1]!=='%40' && decodeURIComponent(ref[1]).length<=255 && ref[1].split('/').every(s=>safePart(s,true)) : branch ? branch[1]!=='%40' && safePart(branch[1],true,true) :
+      !sub || /^\/(?:readme(?:\?ref=[a-f\d]{40})?|git\/trees\/HEAD\?recursive=1|releases(?:\?per_page=30|\/[1-9]\d{0,15})|git\/tags\/[a-f\d]{40}|commits\/[a-f\d]{7,40}|compare\/[a-f\d]{40}\.\.\.[a-f\d]{40})$/i.test(sub) ||
+      /^\/(?:branches\?|forks\?sort=newest&)per_page=30&page=[1-9]\d{0,5}$/.test(sub);
+    if(!valid || raw && !file)throw error(403);
+    return {path,bucket:'core',raw,repo,sub};
+  }
+  const pick=(obj,keys)=>Object.fromEntries(keys.split(' ').filter(k=>['string','number','boolean'].includes(typeof obj?.[k]) || obj?.[k]===null).map(k=>[k,obj[k]]));
+  function repoView(data,links=false) {
+    const copy=pick(data,'id name full_name private visibility fork archived disabled description language default_branch homepage stargazers_count created_at updated_at pushed_at');
+    if(data.owner)copy.owner=pick(data.owner,'login');
+    if(data.license)copy.license=pick(data.license,'spdx_id');
+    if(Array.isArray(data.topics))copy.topics=data.topics.filter(x=>typeof x==='string');
+    if(links)for(const key of ['parent','source'])if(publicRepo(data[key]))copy[key]=repoView(data[key]);
+    return copy;
+  }
+  const visible=x=>x && typeof x==='object' && (x.private===undefined || x.private===false) && (x.visibility===undefined || x.visibility==='public');
+  function publicResult(route,data) {
+    const {repo,sub,bucket,path,raw}=route;
+    if(raw)return typeof data==='string'?data:null;
+    if(!visible(data))return null;
+    if(bucket==='search')return Array.isArray(data?.items)?{items:data.items.filter(publicRepo).map(x=>repoView(x))}:null;
+    if(!sub){
+      if(!publicRepo(data) || (repo?data.full_name.toLowerCase()!==repo.toLowerCase():String(data.id)!==path.split('/')[2]))return null;
+      return repoView(data,true);
+    }
+    const release=x=>({...pick(x,'id tag_name name body published_at draft prerelease'),...(Array.isArray(x.assets)?{assets:x.assets.filter(visible).map(a=>pick(a,'name state browser_download_url'))}:{})});
+    const file=x=>pick(x,'type name path encoding content size sha');
+    if(sub.startsWith('/forks?'))return Array.isArray(data)?data.filter(publicRepo).map(x=>repoView(x,true)):null;
+    if(sub.startsWith('/releases?'))return Array.isArray(data)?data.filter(x=>visible(x)&&x.draft===false).map(release):null;
+    if(sub.startsWith('/releases/'))return data.draft===false && sub==='/releases/'+data.id?release(data):null;
+    if(sub.startsWith('/contents') || sub.startsWith('/readme'))return Array.isArray(data)?data.filter(visible).map(file):file(data);
+    // For refs and commits discard resource URLs, signatures, e-mail and user objects.
+    const commit=x=>({...pick(x,'sha'),...(x?.commit?{commit:{...pick(x.commit,'message'),tree:pick(x.commit.tree,'sha'),author:pick(x.commit.author,'name'),committer:pick(x.commit.committer,'date')}}:{})});
+    if(sub.startsWith('/compare/'))return {...pick(data,'status ahead_by behind_by truncated files_truncated'),base_commit:commit(data.base_commit),merge_base_commit:commit(data.merge_base_commit),
+      ...(Array.isArray(data.commits)?{commits:data.commits.filter(visible).map(commit)}:{}),
+      ...(Array.isArray(data.files)?{files:data.files.filter(visible).map(x=>pick(x,'filename previous_filename status truncated patch additions deletions'))}:{})};
+    if(sub.startsWith('/commits/'))return commit(data);
+    if(sub.startsWith('/git/trees/'))return Array.isArray(data.tree)?{...pick(data,'truncated'),tree:data.tree.filter(visible).map(x=>pick(x,'type mode path size sha'))}:null;
+    const view=sub.startsWith('/branches')?x=>({...pick(x,'name'),commit:commit(x.commit)}):x=>({...pick(x,'sha ref'),object:pick(x.object,'type sha')});
+    return Array.isArray(data)?data.filter(visible).map(view):view(data);
+  }
+  const fields={remaining:'x-ratelimit-remaining',reset:'x-ratelimit-reset',retryAfter:'retry-after'};
+  // Web and iOS keep the PAT only in this closure. Never send it to a raw URL,
+  // a proxy, a user-supplied host, a redirect, or a content download URL.
+  async function webGet(route,signal,stamp) {
+    const {repo,sub,path,raw}=route;
+    if(!session)throw error(401);
+    if(repo && !sub)checked.delete(repo.toLowerCase());
+    if(sub && !(checked.get(repo.toLowerCase())>Date.now())){
+      const gate=await webGet(readRoute(apiRoot+'/repos/'+repo),signal,stamp);
+      if(gate.status!==200)return {...gate,location:undefined};
+      if(Number(gate.remaining)===0 || gate.retryAfter!=null)return {...gate,status:429,data:false};
+    }
+    if(signal.aborted || revision!==stamp)throw error(409);
+    const r=await fetch(apiRoot+path,{method:'GET',signal,redirect:'manual',credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',
+      headers:{Accept:raw?'application/vnd.github.raw+json':'application/vnd.github+json',Authorization:'Bearer '+session}});
+    const out={status:r.type==='opaqueredirect'?301:r.status};
+    for(const [key,name] of Object.entries(fields))if(r.headers.has(name))out[key]=r.headers.get(name);
+    if(out.retryAfter && !/^\d+$/.test(out.retryAfter)){
+      const wait=Math.ceil((Date.parse(out.retryAfter)-Date.now())/1000);
+      if(wait>0)out.retryAfter=wait;else delete out.retryAfter;
+    }
+    if(r.headers.has('link'))out.more=/;\s*rel="?next\b/i.test(r.headers.get('link'));
+    if(r.redirected || r.url && ![apiRoot+path,new URL(apiRoot+path).href].includes(r.url))throw error(403);
+    if(out.status!==200){
+      await r.body?.cancel();
+      if(!sub && route.bucket==='core')out.location=r.headers.get('location');
+      return out;
+    }
+    if(raw && /^application\/(?:vnd\.github\+)?json\b/i.test(r.headers.get('content-type')||'')){await r.body?.cancel();return {...out,status:502};}
+    const max=raw?1048576:5000000;
+    if(!r.body || Number(r.headers.get('content-length'))>max){await r.body?.cancel();return {...out,status:413};}
+    const stream=r.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});
+    let size=0,text='';
+    try {
+      for(;;){
+        const {done,value}=await stream.read();if(done)break;
+        if((size+=value.byteLength)>max)return {...out,status:413};
+        text+=decoder.decode(value,{stream:true});
+      }
+      text+=decoder.decode();
+    } finally {await stream.cancel().catch(()=>{});}
+    if(signal.aborted || revision!==stamp)throw error(409);
+    out.data=raw?text:JSON.parse(text);
+    if(!sub && repo){
+      if(!publicResult(route,out.data))return {...out,status:404,data:false};
+      if(checked.size>=64)checked.delete(checked.keys().next().value);
+      checked.set(repo.toLowerCase(),Date.now()+20000);
+    }
+    return out;
+  }
+  function reply(route,result) {
+    const {bucket,raw}=route;
+    let status=Number(result?.status);
+    if(!Number.isInteger(status) || status<200 || status>599)throw error(0);
+    const headers=new Headers({'content-type':raw?'text/plain; charset=utf-8':'application/json'});
+    for(const [key,name] of Object.entries(fields))if(/^\d{1,12}$/.test(String(result[key])))headers.set(name,String(result[key]));
+    if(status===403 && (headers.get('x-ratelimit-remaining')==='0' || headers.has('retry-after')))status=429;
+    if(typeof result.more==='boolean')headers.set('link',result.more?'<#>; rel="next"':'<#>; rel="last"');
+    if(typeof result.location==='string' && !route.sub && bucket==='core' && [301,302,307,308].includes(status)){
+      const target=result.location.replace(/^https:\/\/api\.github\.com(?=\/)/,'');
+      if(/^\/repositories\/[1-9]\d{0,15}$/.test(target) || target.startsWith('/repos/') && repoName.test(target.slice(7)))headers.set('location',target);
+    }
+    if (status===401)expired=true;
+    const exhausted=status===429 || headers.get('x-ratelimit-remaining')==='0';
+    if(exhausted){
+      const when=headers.has('retry-after')?Date.now()+Number(result.retryAfter)*1000:Number(result.reset)*1000;
+      const until=when>Date.now() && when<Date.now()+86400000?when:Date.now()+60000;
+      quota.set(bucket,{until:Math.max(until,quota.get(bucket)?.until||0)});
+    }
+    const data=status===200?publicResult(route,result.data):null;
+    if(status===200 && data==null)status=404;
+    if(status!==200 && status<300)status=502;
+    return new Response(status!==200?null:raw?data:JSON.stringify(data),{headers,status});
+  }
+  async function githubFetch(url,options={}) {
+    if(!initialized)await init();
+    const {signal}=options;
+    if(signal?.aborted)throw new DOMException('已停止','AbortError');
+    if(unknown)throw error(401,readError(401));
+    if(!profile){
+      const stamp=revision;
+      const response=await fetch(url,options);
+      if(stamp!==revision){response.body?.cancel().catch(()=>{});throw error(409);}
+      return response;
+    }
+    if((options.method||'GET')!=='GET' || options.body!=null)throw error(403);
+    let route;
+    try {route=readRoute(url);} catch(e){throw error(e.status||400);}
+    if(expired)return new Response(null,{status:401});
+    const until=quota.get(route.bucket)?.until;
+    if(until>Date.now())return new Response(null,{status:429,headers:{'retry-after':String(Math.ceil((until-Date.now())/1000))}});
+    const stamp=revision, life=reads.signal, ctrl=new AbortController();
+    const stop=()=>ctrl.abort();
+    signal?.addEventListener('abort',stop,{once:true});life.addEventListener('abort',stop,{once:true});
+    try {
+      const interrupted=new Promise((_,reject)=>ctrl.signal.addEventListener('abort',()=>reject(new DOMException('已停止','AbortError')),{once:true}));
+      const job=native()?native()('publicGet',{as:profile.login,path:route.path,raw:route.raw}):webGet(route,ctrl.signal,stamp);
+      const result=await Promise.race([job,interrupted]);
+      if(revision!==stamp || ctrl.signal.aborted)throw error(409);
+      return reply(route,result);
+    } catch(e) {
+      if(revision!==stamp)throw error(409);
+      if(signal?.aborted)throw new DOMException('已停止','AbortError');
+      throw error(e.status||0,readError(e.status||0));
+    } finally {
+      signal?.removeEventListener('abort',stop);life.removeEventListener('abort',stop);
+    }
+  }
   async function http(path, method='GET', body, token=session) {
     const stamp=revision;
     let data;
     if (native() && profile) {
       data = await invoke('api',{path,method,body,as:profile.login});
     } else {
+      if (profile && !token) throw error(401,readError(401));
       const headers={Accept:'application/vnd.github+json'};
       if (token) headers.Authorization = 'Bearer '+token;
       if (body) headers['Content-Type']='application/json';
@@ -41,6 +243,8 @@
     return data;
   }
   async function request(path,{method='GET',body}={}) {
+    if(!initialized)await init();
+    if(unknown)throw error(401,readError(401));
     if (path.includes('..') || path.includes('/./') || !/^\/[\w./-]+(?:\?[\w=&]+)?$/.test(path)) throw error(400);
     const stamp=revision, route=path.split('?')[0];
     const star=route.match(/^\/user\/starred\/([\w-]+\/[\w.-]+)$/);
@@ -107,6 +311,7 @@
         if (!/^[A-Za-z0-9_.-]{12,512}$/.test(token)) throw error(401,'请填写 GitHub 个人访问令牌，不是登录密码');
         const result=native()?await invoke('token',{token,remember}):await http('/user','GET',undefined,token);
         if(seq!==attempt)return;
+        if(!result?.login)throw error(401);
         if(!native()) session=token;
         return done(result);
       }
@@ -173,7 +378,7 @@
     modal.dataset.gist=gist?'yes':'no';
     modal.innerHTML=`<div class="gh-top row"><strong>GitHub 账号</strong><button class="push pill" id="ghDismiss">关闭</button></div>
       <div class="gh-body">${profile&&!gist ? `<h3 id="ghName"></h3><p>${profile.saved?'已在设备上加密保存':'仅在本次运行有效'}。退出只会清除本机凭据。如需撤销授权，请前往 GitHub 设置。</p><button id="ghLogout" class="pill">退出并移除凭据</button><a href="https://github.com/settings/applications" target="_blank" rel="noopener noreferrer">管理 GitHub 授权 ↗</a>` : `
-      <p>同步 GitHub Star、查看关注动态、在公开仓库发 Issue 和评论。本机收藏独立保存，不自动加星。凭据只发送至 GitHub，不提供给 AI。</p>
+      <p>登录后，搜索、版本比较、文档和资料核验等使用 GitHub 官方 API 和账号额度。授权失效或限流不会改用未登录请求。只读公开仓库；本机收藏不会自动加星。凭据只发送至 GitHub，不提供给 AI。</p>
       ${device?`<div class="row"><button id="useDevice" class="pill">官网授权</button><button id="usePat" class="pill">个人令牌</button></div>
       <section id="ghDevice"><p>自动复制设备码并打开 GitHub 官网。在第一个格子粘贴短码，确认授权后切回小Git书。</p>
       <small>请求 public_repo（含公开仓库写权限）和 read:discussion。请核对应用及账号，勿向他人提供设备码。</small>
@@ -190,8 +395,15 @@
       label.insertAdjacentHTML('afterend','<small>Windows 仅在本次运行中保持登录，退出程序后请重新连接。</small>');
     }
     $('#ghDismiss').onclick=cancel;
+    if(unknown && !gist){
+      status('无法确认已保存的登录状态，已暂停仓库请求。请先重启应用，或重新连接账号。');
+      const remove=document.createElement('button');remove.className='pill';remove.textContent='退出并移除凭据';
+      remove.onclick=async()=>{try{await clear();dismiss();window.xgitReader?.accountChanged();}catch(e){status(e.message);}};
+      $('.gh-body').append(remove);
+    }
     if(profile&&!gist){
-      $('#ghName').textContent='@'+profile.login;
+      $('#ghName').textContent='@'+profile.login+' · '+channel();
+      $('#ghName').insertAdjacentText('afterend','仓库请求使用当前账号额度。遇到限流、权限或网络错误，不会改用未登录访问。');
       $('#ghLogout').onclick=async()=>{try{await clear(); dismiss();window.xgitReader?.accountChanged();}catch(e){status(e.message);}};
     }else{
       if(gist){
@@ -214,9 +426,16 @@
   modal.onclick=e=>{e.stopPropagation();if(e.target===modal)cancel();};
   modal.oncancel=e=>{e.preventDefault();cancel();};
   async function clear(){ abort();session='';if(native())await invoke('logout');setProfile(null); }
-  async function init(){
-    if(started)return;started=true;
-    if(native())try{setProfile(await invoke('current'));}catch{setProfile(null);}
+  function init(){
+    return starting ||= (async()=>{
+      const stamp=revision;
+      if(native())try{
+        const p=await invoke('current');
+        if(stamp===revision)setProfile(p,!p || typeof p.login!=='string');
+      }catch{if(stamp===revision)setProfile(null,true);}
+      initialized=true;
+    })();
   }
-  window.xgitAccount=Object.freeze({user:()=>profile,request,open,syncLogin:()=>open(false,false,true),clear,init,back(){if(!modal.open)return false;cancel();return true;}});
+  window.xgitAccount=Object.freeze({user:()=>profile,request,githubFetch,requiresApi,readError,epoch:()=>revision,channel,
+    open,syncLogin:()=>open(false,false,true),clear,init,back(){if(!modal.open)return false;cancel();return true;}});
 })();

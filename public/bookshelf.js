@@ -2,7 +2,10 @@
 (() => {
   'use strict';
   const DB = 'xgit-bookshelf', MAX = 20 * 1024 * 1024;
-  let generation = 0, dialog, reading;
+  let generation = 0, dialog, reading, filter, policy = {};
+  function configure(options) { policy=options || {}; }
+  const visible = repo => typeof repo==='string' && !policy.stopped?.() && (!policy.allowed || policy.allowed(repo));
+  const canWrite = () => !policy.readOnly && !policy.stopped?.();
   class Notice extends Error {}
   const request = r => new Promise((resolve, reject) => {
     r.onsuccess = () => resolve(r.result);
@@ -11,7 +14,8 @@
 
   // Only await IDB requests inside a transaction. A save, including its quota
   // check, is one atomic change; a failed replacement never drops the old body.
-  async function access(write, run) {
+  async function access(write, run, erase = false) {
+    if (write && !erase && !canWrite()) throw new Notice('本机存储暂时只读，未写入。');
     const stamp = generation;
     const opening = indexedDB.open(DB, 1);
     opening.onupgradeneeded = () => {
@@ -20,7 +24,7 @@
     };
     const db = await request(opening);
     try {
-      if (stamp !== generation) throw Error();
+      if (stamp !== generation || (write && !erase && !canWrite())) throw Error();
       const tx = db.transaction(['books', 'texts'], write ? 'readwrite' : 'readonly');
       const done = new Promise((resolve, reject) => {
         tx.oncomplete = resolve;
@@ -40,18 +44,18 @@
   async function clear() {
     generation++;
     clearTimeout(reading?.timer);
-    reading = null;
+    reading = filter = null;
     if (dialog?.open) dialog.close();
     dialog?.replaceChildren();
     if ('indexedDB' in window) await access(true, (books, texts) => {
       books.clear();
       texts.clear();
-    });
+    }, true);
   }
 
   const used = items => items.reduce((n, item) => n + item.bytes, 0);
   const saved = item => new Date(item.savedAt).toLocaleString('zh-CN', {hour12: false});
-  function save(target, source, prior, overview) {
+  function save(target, source, prior, overview, active) {
     const text = source?.text;
     if (typeof text !== 'string' || !text.trim() || text.includes('\0') ||
         /^\s*(?:<!doctype|<html\b|404:|bad gateway|not found\s*$|version https:\/\/git-lfs|\{\s*"(?:message|error|download_url)"\s*:)/i.test(text)) {
@@ -73,7 +77,10 @@
       if (used(all) - (old?.bytes || 0) + bytes > MAX || (!old && all.length >= 500)) {
         throw new Notice('书架已满（最多 20 MB、500 篇），请先删除一些副本。');
       }
-      const item = {...target, bytes, savedAt: Date.now(), progress: old?.progress || 0};
+      const unchanged = old && text === await request(texts.get(old.id));
+      if (!active()) throw new Notice('已取消保存。');
+      if (old?.sha && !unchanged) throw new Notice('同一提交返回的正文有变化，未替换。');
+      const item = {...target, bytes, savedAt: Math.max(Date.now(),(old?.savedAt || 0)+1), progress: unchanged ? old.progress : 0};
       books.put(item);
       texts.put(text, item.id);
       return item;
@@ -93,36 +100,45 @@
     return node;
   }
   const hint = text => el('div', 'xb-hint', text);
-  const location = item => item.path + (item.ref === 'HEAD' ? '' : ' · ' + item.ref);
+  const location = item => [item.path,item.ref==='HEAD'?'默认分支 · HEAD':item.ref,
+    item.sha!==item.ref && item.sha].filter(Boolean).join(' · ');
 
   // Reader inputs are already public-only. Keep the validated repository path,
   // not HTML, a download URL, API response, credentials or translated DOM.
-  function controls(repo, path, ref, source, overview = false) {
+  function controls(repo, path, ref, source, overview = false, sha, signal) {
     const research = window.xgitResearch;
+    if (!visible(repo) || (sha!==undefined && (!/^[a-f\d]{40}$/.test(sha) || ref==='HEAD'))) return;
     if (overview ? !research?.isReadmePath?.(path) :
         !/\.(?:mdx?|markdown)$/i.test(path) || !research?.selectable?.(path)) return;
     const stamp = generation;
-    const target = {id: JSON.stringify([repo.toLowerCase(), ref, path]), repo, path, ref};
+    // Keep the original HEAD/legacy key. A known commit gets its own copy so
+    // even a force-pushed branch cannot overwrite an earlier saved snapshot.
+    const identity = [repo.toLowerCase(),ref,path];
+    if (sha && sha!==ref) identity.push(sha);
+    const target = {id: JSON.stringify(identity), repo, path, ref, ...(sha?{sha}:{})};
     const info = el('span', 'xr-note');
     info.setAttribute('role', 'status');
     const btn = button('保存离线', submit, 'xr-btn xr-soft');
+    const active=()=>!signal?.aborted && stamp===generation && canWrite() && visible(repo);
     let prior;
     function ready(item) {
+      if (stamp!==generation) return;
+      if (!canWrite()) { info.textContent='本机存储暂时只读';return; }
       prior = item;
       btn.disabled = false;
       btn.textContent = item ? '联网更新' : '保存离线';
       info.textContent = item ? `离线副本 · ${saved(item)} 保存` : '仅存本机原文，不含图片';
     }
     async function submit() {
-      if (btn.disabled || !btn.isConnected || stamp !== generation) return;
+      if (btn.disabled || !btn.isConnected || !active()) return;
       btn.disabled = true;
       info.textContent = prior ? '正在更新离线副本…' : '正在保存…';
       try {
         // An explicit update bypasses the short-lived README cache and fetches
         // only this exact file, anonymously, through the public reader API.
-        const doc = prior ? await research.file(repo, path, ref) : source;
-        if (stamp !== generation) return;
-        const item = await save(target, doc, prior, overview && !prior);
+        const doc = prior ? await research.file(repo, path, sha || ref, signal) : source;
+        if (!active()) return;
+        const item = await save(target, doc, prior, overview && !prior, active);
         if (stamp === generation) ready(item);
       } catch (error) {
         if (stamp !== generation) return;
@@ -143,6 +159,7 @@
     const {item, progress, warning} = reading;
     clearTimeout(reading.timer);
     reading.timer = null;
+    if (!canWrite() || !visible(item.repo)) return;
     access(true, async books => {
       const current = await request(books.get(item.id));
       if (current?.savedAt === item.savedAt) books.put({...current, progress});
@@ -170,11 +187,11 @@
       const [item, text] = await access(false, (books, texts) =>
         Promise.all([request(books.get(id)), request(texts.get(id))]));
       if (!dialog.open || !scroll.isConnected) return;
-      if (!item || typeof text !== 'string') throw Error();
+      if (!item || !visible(item.repo) || typeof text !== 'string') throw Error();
       const {repo, path, ref} = item;
       const copy = el('div', 'xb-copy');
       try {
-        if (window.xgitMarkdown) copy.innerHTML = window.xgitMarkdown(text, {repo, path, ref, images: false});
+        if (window.xgitMarkdown) copy.innerHTML = window.xgitMarkdown(text, {repo, path, ref:item.sha || ref, images: false});
       } catch { /* A renderer failure must not make a saved text unreadable. */ }
       if (!copy.textContent.trim()) copy.replaceChildren(el('div', 'xb-plain', text));
       // Leave safe HTTPS links to the host's user-initiated external navigation.
@@ -229,20 +246,28 @@
   async function list() {
     const scroll = layout('离线书架');
     try {
-      const items = await access(false, books => request(books.getAll()));
+      const all = await catalog();
       if (!scroll.isConnected || !dialog.open) return;
+      const items = filter ? all.filter(r=>r.repo.toLowerCase()===filter.repo.toLowerCase() &&
+        (r.ref===filter.ref || (filter.sha && (r.sha===filter.sha || r.ref===filter.sha)))) : all;
+      scroll.replaceChildren();
+      if (filter) {
+        scroll.append(el('strong','',filter.repo),hint(`同一引用或提交的本机副本 · ${location({...filter,path:''})}`),
+          button('查看全部副本',()=>{filter=null;list();}));
+      }
       if (!items.length) {
-        scroll.replaceChildren(el('strong', '', '还没有离线副本'),
+        scroll.append(el('strong', '', filter?'还没有这个版本的离线副本':'还没有离线副本'),
           hint('在项目 README 或 Markdown 文档中点「保存离线」，就能在这里阅读原文。'));
         return;
       }
-      const size = used(items) / 1024;
+      const size = used(all) / 1024;
       const label = size < 1024 ? `${Math.ceil(size)} KB` : `${(size / 1024).toFixed(1)} MB`;
-      scroll.replaceChildren(hint(`本机 ${items.length} 篇 · ${label} / 20 MB · 不自动更新`),
+      scroll.append(hint(`本机 ${items.length} 篇 · 全部 ${label} / 20 MB · 不自动更新`),
         ...items.sort((a, b) => b.savedAt - a.savedAt).map(card));
     } catch { scroll.replaceChildren(hint('无法读取书架，请检查本机存储是否可用。')); }
   }
-  function open(id) {
+  function open(id,versionFilter) {
+    filter=versionFilter || null;
     if (!dialog) {
       dialog = el('dialog');
       dialog.id = 'bookshelf-dialog';
@@ -261,7 +286,11 @@
     if (typeof id === 'string') read(id); else list();
     if (!dialog.open) dialog.showModal();
   }
-  const catalog = () => access(false, books => request(books.getAll()));
+  function openRef(repo, {ref,sha} = {}) {
+    if (!visible(repo) || (!ref && !sha)) return;
+    open(null,{repo,ref:ref || sha,sha});
+  }
+  const catalog = async () => (await access(false, books => request(books.getAll()))).filter(r=>visible(r?.repo));
   // A mark carries only a digest of the exact ID + original and a fraction.
   // A moving branch such as HEAD must not transfer progress to a revised file.
   async function fingerprints(exportOnly) {
@@ -302,7 +331,7 @@
     const matches=(await fingerprints(false)).filter(x=>marks.has(x.digest));
     const changes=matches.filter(x=>x.book.progress<marks.get(x.digest));
     const summary=`同一文档 ${matches.length} 篇，进度前移 ${changes.length} 篇；未匹配 ${items.length-matches.length} 篇。\n`+
-      changes.slice(0,8).map(({book,digest})=>`${book.repo} · ${book.path}：${Math.round(book.progress*100)}% → ${Math.round(marks.get(digest)*100)}%`).join('\n');
+      changes.slice(0,8).map(({book,digest})=>`${book.repo} · ${location(book)}：${Math.round(book.progress*100)}% → ${Math.round(marks.get(digest)*100)}%`).join('\n');
     const commit=active=>access(true,async books=>{
       let count=0;
       for(const {book,digest} of changes) {
@@ -315,5 +344,5 @@
     });
     return {count:changes.length,summary,commit};
   }
-  window.xgitBookshelf = Object.freeze({open, clear, controls, catalog, exportMarks, previewMarks});
+  window.xgitBookshelf = Object.freeze({configure, open, openRef, clear, controls, catalog, exportMarks, previewMarks});
 })();

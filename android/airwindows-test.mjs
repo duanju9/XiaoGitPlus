@@ -3,6 +3,7 @@ import {createRequire} from 'node:module';
 import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 const {chromium}=createRequire(import.meta.url)('playwright');
+assert.ok(process.argv.includes('--live'),'Optional external fixtures require --live');
 const dir=process.argv[2],base='https://appassets.androidplatform.net',repo='airwindows/airwindows';
 const raw=`https://raw.githubusercontent.com/${repo}/HEAD/`;
 const paths=['plugins/LinuxVST/README.md','what.txt','plugins/LinuxVST/CMakeLists.txt',...['.cpp','.h','Proc.cpp'].map(x=>'plugins/LinuxVST/src/ADClip7/ADClip7'+x)];
@@ -22,15 +23,22 @@ try{
       if(u.pathname==='/data.json')return route.fulfill({json:[{id:repo,title:'airwindows',desc:'This contains all the Airwindows audio open source code',stars:1,topics:[],imgs:[]}]});
       return route.fulfill({path:dir+'/assets'+u.pathname,headers:{'Content-Security-Policy':policies[u.pathname==='/diagram-worker.js'?0:u.pathname==='/translator-worker.js'?1:2]}});
     }
-    if(files.has(u.href)){seen.push(u.href);return route.fulfill({body:files.get(u.href),headers});}
+    if(files.has(u.href))errors.push('unexpected raw fetch');
     return route.fulfill({status:403,body:'',headers});
+  });
+  await page.exposeFunction('signedFile',v=>{
+    assert.equal(v.as,'test-reader');
+    if(v.path.startsWith('/search/repositories?'))return {status:200,data:{items:[]}};
+    const key=paths.find(path=>v.raw && v.path===`/repos/${repo}/contents/${path}?ref=HEAD`);
+    if(!key)return {status:404,data:false};
+    seen.push(raw+key);return {status:200,data:files.get(raw+key)};
   });
   await page.addInitScript(()=>{
     localStorage.xgit=JSON.stringify({ack:1,reading:'original'});
     window.calls=[];
     const encoded=s=>btoa(unescape(encodeURIComponent(s)));
     window.XGitBridge={has:()=>true,saved:()=>false,cancelChat(){},
-      github(id,action){queueMicrotask(()=>xgitReply(id,200,encoded(JSON.stringify(action==='current'?{status:200,data:{login:'test-reader'}}:{status:403}))));},
+      async github(id,action,params){const r=action==='current'?{status:200,data:{login:'test-reader'}}:action==='publicGet'?await signedFile(JSON.parse(params)):{status:403};xgitReply(id,200,encoded(JSON.stringify(r)));},
       request(id,action,base,payload){
         if(action==='directory')return queueMicrotask(()=>xgitReply(id,403,''));
         calls.push({id,action,body:JSON.parse(payload)});
@@ -62,5 +70,5 @@ try{
   await page.fill('#labInput','它是怎么处理音频的？');await page.click('#labSend');await page.waitForFunction(()=>calls.length===2);
   assert.match(await page.evaluate(()=>calls[1].body.messages[1].content),/ADClip7Proc.cpp/);
   assert.equal(seen.length,6);assert.deepEqual(errors,[]);
-  console.log('PASS: original question, signed-in fixture, API 403, real repository evidence, streamed mock reply, diagram, citations and follow-up');
+  console.log('PASS: original question, signed-in fixture, API contents, real repository evidence, streamed mock reply, diagram, citations and follow-up');
 }finally{await browser.close();}

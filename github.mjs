@@ -1,15 +1,62 @@
 const cache = new Map();
-async function get(url) {
-  const hit = cache.get(url);
-  if (hit && hit.time > Date.now()) return hit.value;
-  const r = await fetch(url, { credentials: "omit", signal: AbortSignal.timeout(12000) });
-  if (!r.ok) throw Error("GitHub 暂时无法返回数据（" + r.status + "）");
-  const value = url.startsWith("https://api.")
-    ? await r.json()
-    : await r.text();
-  if (cache.size > 150) cache.delete(cache.keys().next().value);
-  cache.set(url, { time: Date.now() + 600000, value });
-  return value;
+const pendingPublic = new Map();
+globalThis.addEventListener?.('xgit-account-changed',()=>{
+  for(const item of pendingPublic.values())item.controller.abort();
+  pendingPublic.clear();cache.clear();
+});
+async function get(url, {fresh=false,signal}={}) {
+  if (signal?.aborted) throw Error('已停止查询');
+  const account=globalThis.xgitAccount;
+  const stamp=account?.epoch?.(), key=String(stamp)+':'+url;
+  const hit = cache.get(key);
+  if (!fresh && hit && hit.time > Date.now()) return hit.value;
+  // Coalesce identical outstanding GETs. Each caller can stop independently.
+  let item = pendingPublic.get(key);
+  if (!item || item.controller.signal.aborted) {
+    const controller=new AbortController();
+    item={controller, clients:0};
+    const timer=setTimeout(()=>controller.abort(),12000);
+    pendingPublic.set(key,item);
+    item.promise=(async()=>{
+      try {
+        const r=await (account?.githubFetch || fetch)(url,{credentials:'omit',referrerPolicy:'no-referrer',signal:controller.signal});
+        if (!r.ok) {
+          if(account?.requiresApi?.())throw Object.assign(Error(account.readError(r.status,url.includes('/search/')?'search':'core')),{status:r.status});
+          if (r.status===429 || (r.status===403 && (r.headers?.get('x-ratelimit-remaining')==='0' || r.headers?.get('retry-after'))))
+            throw Error('GitHub 请求次数受限（'+r.status+'），请稍后重试');
+          throw Error('GitHub 暂时无法返回数据（'+r.status+'）');
+        }
+        const json=url.startsWith('https://api.');
+        const value=json?await r.json():await r.text();
+        if (json && !Array.isArray(value?.items)) throw Error('GitHub 未返回有效的项目列表');
+        if (json) value.fetchedAt=Date.now();
+        if(stamp!==account?.epoch?.())throw Error('GitHub 账号已变化，请重新查询');
+        if (!controller.signal.aborted) {
+          if (cache.size >= 150) cache.delete(cache.keys().next().value);
+          cache.set(key,{time:Date.now()+600000,value});
+        }
+        return value;
+      } catch(e) {
+        if(controller.signal.aborted)throw Error('GitHub 请求超时或已取消');
+        if(e instanceof TypeError)throw Error('连接失败，请检查网络后重试');
+        throw e;
+      } finally {
+        clearTimeout(timer);
+        if(pendingPublic.get(key)===item)pendingPublic.delete(key);
+      }
+    })();
+  }
+  item.clients++;
+  let stop;
+  try {
+    if (!signal) return await item.promise;
+    return await Promise.race([item.promise,new Promise((_,reject)=>{
+      stop=()=>reject(Error('已停止查询'));signal.addEventListener('abort',stop,{once:true});
+    })]);
+  } finally {
+    if(stop)signal.removeEventListener('abort',stop);
+    if(--item.clients===0 && pendingPublic.get(key)===item)item.controller.abort();
+  }
 }
 
 // The same parser runs on Node and in the bundled WebView. Never attach remote
@@ -81,31 +128,45 @@ async function fetchTrendPage(period) {
   }
 }
 
-export async function github(p, s, readTrend=fetchTrendPage) {
+export async function github(p, s, readTrend=fetchTrendPage, signal) {
+  const official=globalThis.xgitAccount?.requiresApi?.();
   if (p === '/trending') {
+    if(official)throw Error('已登录时不读取匿名网页热榜，请使用 API 活跃榜');
     const since=s.getAll('since');
     const period=since.length?since[0]:'daily';
     if (since.length>1 || !['daily','weekly','monthly'].includes(period)) throw Error('GitHub 热榜周期无效');
     return trendItems(await readTrend(period),period);
   }
   if (p === "/search") {
-    let q = s.get("q")?.trim().slice(0, 160) || "stars:>2000";
-    let j = await get(
+    const q = s.get('q')?.trim() || 'stars:>2000';
+    if (q.length>240 || /[\u0000-\u001f]/.test(q)) throw Error('搜索条件太长或含换行，请精简关键词');
+    const sort=s.get('sort');
+    // No sort parameter means GitHub best match. Keep the historical default
+    // for the discovery feed/boards, not for a user's keyword search.
+    const order=sort==='best'?'':sort==='updated'?'&sort=updated':'&sort=stars';
+    const j = await get(
       "https://api.github.com/search/repositories?per_page=24&page=" +
-        Math.min(40, Number(s.get("page")) || 1) +
-        "&sort=stars&q=" +
-        encodeURIComponent(q + " archived:false"),
+        Math.min(40, Math.max(1,Math.floor(Number(s.get('page'))||1))) +
+        order + '&q=' + encodeURIComponent(q + ' archived:false'+(official?' is:public':'')),
+      {signal,fresh:s.get('fresh')==='1'},
     );
     return (
-      j.items.map((x) => ({
+      j.items.slice(0,24).filter(x=>x && !x.private && (!x.visibility || x.visibility==='public') && typeof x.full_name==='string').map((x) => ({
         id: x.full_name,
-        stars: x.stargazers_count,
-        lang: x.language,
-        title: x.name,
-        desc: x.description || "",
+        fetchedAt: j.fetchedAt,
+        repoId: Number.isSafeInteger(x.id) && x.id>0 ? x.id : undefined,
+        starsUnknown: !Number.isSafeInteger(x.stargazers_count) || x.stargazers_count<0,
+        stars: Number.isSafeInteger(x.stargazers_count) && x.stargazers_count>0 ? x.stargazers_count : 0,
+        lang: typeof x.language==='string'?x.language.slice(0,100):'',
+        title: x.full_name.split('/')[1]||'',
+        desc: typeof x.description==='string'?x.description.slice(0,2000):'',
         homepage: typeof x.homepage==='string' && x.homepage.length<=350 ? x.homepage : '',
-        topics: x.topics,
-        branch: x.default_branch,
+        topics: Array.isArray(x.topics)?x.topics.filter(t=>typeof t==='string').slice(0,30):[],
+        branch: typeof x.default_branch==='string'?x.default_branch:'HEAD',
+        createdAt: typeof x.created_at==='string'?x.created_at:undefined,
+        updatedAt: typeof x.updated_at==='string'?x.updated_at:undefined,
+        pushedAt: typeof x.pushed_at==='string'?x.pushed_at:undefined,
+        archived: x.archived===true, fork:x.fork===true,
         imgs: [],
       }))
     );
@@ -116,9 +177,21 @@ export async function github(p, s, readTrend=fetchTrendPage) {
     if (!/^[\w.-]+\/[\w.-]+$/.test(id) || !/^[-\w.]+$/.test(b))
       return [];
     const base = "https://raw.githubusercontent.com/" + id + "/" + b + "/";
-    const md = await get(base + "README.md").catch(() =>
-      get(base + "readme.md"),
-    );
+    let md;
+    if(official){
+      // Decode only a public README body. Its download_url is never followed.
+      const response=await globalThis.xgitAccount.githubFetch('https://api.github.com/repos/'+id+'/readme',{signal:signal||AbortSignal.timeout(10000)});
+      if(!response.ok)return [];
+      const doc=await response.json();
+      if(doc.encoding!=='base64' || typeof doc.content!=='string' || doc.content.length>400000)return [];
+      md=new TextDecoder().decode(Uint8Array.from(atob(doc.content),v=>v.charCodeAt(0)));
+    }else{
+      const stamp=globalThis.xgitAccount?.epoch?.();
+      md=await get(base + 'README.md').catch(e=>{
+        if(stamp!==globalThis.xgitAccount?.epoch?.())throw e;
+        return get(base + 'readme.md');
+      });
+    }
     const urls = [
       ...md.matchAll(
         /!\[[^\]]*\]\(<?([^ )>]+)|<img[^>]*?\bsrc=["']([^"']+)/gi,

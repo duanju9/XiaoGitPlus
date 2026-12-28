@@ -164,6 +164,11 @@ function hold(f) {
   await Promise.all([s.subscribe(official.toLowerCase()), s.checkApp('1.0.0')]);
   assert.equal(f.calls.length, 3);
   assert.doesNotMatch(f.storage.raw, /https:|apk|说明/);
+  assert.equal((await s.checkApp('2.0.1')).newer, false);
+  f.tick();
+  f.queue.push([android('v2.0.1')]);
+  assert.equal((await s.checkApp('2.0.0')).newer, true);
+  assert.equal((await s.checkApp('2.0.1')).newer, false);
 }
 
 {
@@ -264,4 +269,38 @@ function hold(f) {
   assert.equal(await s.checkApp('1.0.0'), null);
 }
 
-console.log('PASS: anonymous release inbox, baseline, reads, history limits, cancellation, storage, throttling and Android channel');
+// The app updater and subscriptions share a session-scoped transport, not
+// an anonymous fallback or another login's in-flight or rate-limit state.
+{
+  globalThis.window = Object.assign(new EventTarget(), window);
+  const f = fixture(), s = f.store, signed = [];
+  f.queue.push(response(429, {'Retry-After':'180'}));
+  await assert.rejects(s.subscribe(repo), /受限/);
+  let epoch = 0, serve, finish;
+  globalThis.xgitAccount = {epoch:() => epoch, user:() => ({login:'fixture'}), readError:code => `登录读取 ${code}`,
+    githubFetch:async (url, options) => { signed.push({url, options}); return serve(); }};
+  const change = () => { epoch++; window.dispatchEvent(new Event('xgit-account-changed')); };
+  for (const code of [401,403,409,429]) {
+    change(); serve = () => response(code);
+    await assert.rejects(s.subscribe(repo), e => e.status === code && e.message === `登录读取 ${code}`);
+  }
+  change(); serve = () => { throw Error('private network details'); };
+  await assert.rejects(s.subscribe(repo), /检查网络/);
+  change(); serve = () => new Promise(resolve => { finish = resolve; });
+  const stale = s.subscribe(repo);
+  change(); assert.ok(signed.at(-1).options.signal.aborted);
+  serve = () => Response.json([row(2)]);
+  assert.equal(await s.subscribe(repo), true);
+  finish(Response.json([row(1)]));
+  await assert.rejects(stale, /取消/);
+  assert.equal(s.list()[0].entries[0].id, 2);
+  serve = () => Response.json([android('v3.0.0')]);
+  assert.equal((await s.checkApp('2.1.1')).newer, true);
+  assert.equal(signed.at(-1).url, `https://api.github.com/repos/${official}/releases?per_page=30`);
+  change(); serve = () => Response.json([]);
+  assert.equal(await s.checkApp('2.1.1'), null);
+  assert.equal(f.calls.length, 1); assert.equal(signed.length, 9);
+  assert.doesNotMatch(f.storage.raw, /fixture|private network details/);
+  s.stop(); delete globalThis.xgitAccount;
+}
+console.log('PASS: signed and public release inbox, baseline, reads, history limits, cancellation, storage, throttling and Android channel');

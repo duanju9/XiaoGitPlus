@@ -109,14 +109,17 @@
     }
     // The caller supplies the current visible favorites in their original order. An
     // unsaved repository's annotations remain dormant until it is saved again.
-    function filter(projects, {query = '', group = '', status = ''}) {
+    function filter(projects, {query = '', group = '', status = ''},aliases=()=>[]) {
       const words = fold(query).split(/\s+/u).filter(Boolean);
+      const parsed=query && globalThis.xgitFinder?.parse(query);
+      const ids=parsed?.kind==='repo' || parsed?.kind==='multiple' ? new Set((parsed.items||[parsed]).map(x=>fold(x.id))) : null;
       return projects.filter(x => {
         const item = info(x.id);
         if (group === 'none' ? item.groups.length : group && !item.groups.includes(group)) return false;
         if (status && (item.status || 'none') !== status) return false;
         if (!words.length) return true;
-        const text = fold([x.id, x.title, x.desc, x.zh, item.note].join(' '));
+        if (ids) return ids.has(fold(x.id));
+        const text = fold([x.id, x.title, x.desc, x.zh, item.note, ...aliases(x)].join(' '));
         return words.every(word => text.includes(word));
       });
     }
@@ -125,7 +128,7 @@
   }
 
   const pageSize = 24;
-  function createView({storage, getProjects, draw, esc, icon, toast, stopped}) {
+  function createView({storage, getProjects, draw, esc, icon, toast, stopped, atlas,aliases}) {
     const store = createStore(storage);
     const panel = document.createElement('dialog');
     panel.id = 'favoritePanel';
@@ -153,7 +156,7 @@
     function mount(target, restoreId) {
       host = target;
       host.innerHTML = `<div class="fav-search">
-        <label>${icon('search')}<input id="favQuery" type="search" maxlength="120" autocomplete="off" spellcheck="false" placeholder="搜仓库、简介或备注" aria-label="搜索本机收藏"></label>
+        <label>${icon('search')}<input id="favQuery" type="search" maxlength="4096" autocomplete="off" spellcheck="false" placeholder="仓库链接、别名或备注" aria-label="搜索本机收藏"></label>
         <select id="favStatus" aria-label="筛选收藏状态"><option value="">全部状态</option>${statusOptions}<option value="none">未设置</option></select>
         </div><div class="fav-groups" role="group" aria-label="按分组筛选"></div>
         <div class="fav-toolbar"><span role="status" id="favCount"></span>
@@ -179,6 +182,7 @@
         if (fav === 'manage') manage();
         if (fav === 'reset') {
           status.value = query.value = '';
+          atlas?.clearFilters();
           applyFilter({query:'', group:'', status:''});
         }
         if (fav === 'batch') {
@@ -228,12 +232,14 @@
       const current = strip.querySelector('[aria-pressed=true]');
       if (current.offsetLeft < strip.scrollLeft || current.offsetLeft + current.offsetWidth > strip.scrollLeft + strip.clientWidth)
         strip.scrollLeft = current.offsetLeft - 6;
-      results = store.filter(projects, filters);
+      results = store.filter(projects, filters,aliases);
+      // Filter the entire shelf, before cutting pages or selecting in bulk.
+      if (atlas) results = atlas.filter(host, results, ()=>applyFilter({}));
       if (restoreId) projectPage = Math.max(0, Math.floor(results.findIndex(x => x.id === restoreId) / pageSize));
       projectPage = Math.min(projectPage, Math.max(0, Math.ceil(results.length / pageSize) - 1));
       const count = results.length;
       find('#favCount').textContent = `${count} 个项目`;
-      find('[data-fav=reset]').hidden = !filters.group && !filters.status && !filters.query;
+      find('[data-fav=reset]').hidden = !filters.group && !filters.status && !filters.query && !atlas?.active;
       find('.fav-local').textContent = store.error || '分组、状态和备注仅存本机。';
       find('[data-fav=manage]').disabled = !!store.error;
       const toggle = find('[data-fav=batch]');
@@ -378,6 +384,21 @@
       else { store.reload(); refresh(); }
     });
     return {mount, reset, active, edit, card, refresh, footer, selectionList,
+      position(){
+        if(!active())return null;
+        // A top-bar search can interrupt the 120 ms input debounce. Snapshot
+        // the actual field, not stale results/selection from a different query.
+        const query=find('#favQuery').value,pending=query!==filters.query;
+        return {filters:{...filters,query},projectPage:pending?0:projectPage,batch,selected:pending?[]:[...selected]};
+      },
+      restorePosition(pos){
+        if(!active())return;
+        ({filters,projectPage,batch}=pos);
+        find('#favQuery').value=filters.query;find('#favStatus').value=filters.status;
+        const stillSaved=new Set(getProjects().map(x=>x.id));
+        for(const id of pos.selected)if(stillSaved.has(id))selected.add(id);
+        refresh();
+      },
       get selecting() { return active() && batch; }, get editing() { return panel.open; }};
   }
   globalThis.xgitFavorites = Object.freeze({key, validRepo, createStore, createView, decode});

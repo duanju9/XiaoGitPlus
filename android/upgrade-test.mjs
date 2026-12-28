@@ -4,8 +4,10 @@ import assert from 'node:assert/strict';
 import {realpathSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {fixture,build} from './suite-fixture.mjs';
-const names=['1.1.14','1.1.15','1.1.16','1.1.17','1.1.18','1.1.19','1.1.20','1.2.0','1.3.0','2.0.0'];
+const throughV2=['1.1.14','1.1.15','1.1.16','1.1.17','1.1.18','1.1.19','1.1.20','1.2.0','1.3.0','2.0.0'];
 const roots=[...(process.env.XG_UPGRADE_STAGES||'').split(':'),build];
+// XG_UPGRADE_STAGES contains each verified, immutable predecessor in order.
+const names=[...throughV2,'2.0.1','2.1.0','2.1.1'];
 assert.equal(roots.length,names.length);
 for(const dir of roots){
   assert.match(dir,/^\.android-build\/build\.[A-Za-z0-9]{8}$/);
@@ -17,25 +19,30 @@ const route=(r,u)=>{
   if(u.pathname==='/repos/test/core/releases')return r.fulfill({headers,json:[{id:1,draft:false,prerelease:false,tag_name:'v1.0',name:'First stable',published_at:new Date().toISOString(),assets:[]}]});
   return r.fulfill({headers,json:{items:[]}});
 };
-for(const order of [names.map((_,i)=>i),[0,9]])await fixture(async({p,click,nav,upgrade,calls})=>{
+const v2=throughV2.length-1, target=names.length-1;
+const orders=[names.map((_,i)=>i),[0,v2]];
+if(target!==v2)orders.push([0,target],[v2,target]);
+orders.push([target-2,target],[target-1,target]);
+for(const order of orders)await fixture(async({p,click,nav,upgrade,calls})=>{
   const marker='只在升级测试里使用的旧备注';
   const retained={};
   const get=k=>p.evaluate(k=>localStorage.getItem(`xgit.${k}.v1`),k);
   const btn=(root,name)=>p.locator(root).getByRole('button',{name,exact:true}).first().click();
   for(const i of order){
-    if(i)await upgrade();
+    if(i!==order[0])await upgrade();
     assert.equal(await p.getAttribute('meta[name=xgit-android]','content'),names[i]);
     const profile=await p.evaluate(()=>JSON.parse(localStorage.xgit));
     assert.deepEqual(profile.save,['test/core']);assert.equal(profile.prompt,'not-for-export');
     for(const [k,v] of Object.entries(retained))assert.equal(await get(k),v,`${k} changed at ${names[i]}`);
+    if(i===order[0]){
+      await nav('收藏');await click('.fav-card');await p.fill('#favNote',marker);await click('#favoritePanel [data-submit]');
+      await click('article h3');await click('[data-act=watch]');await p.waitForSelector('[data-watch]:has-text("已订阅")');
+      await click('[data-act="关闭"]');await click('article [data-act=ghRead]');
+      await click('.xb-save button:enabled');await p.waitForSelector('.xb-save button:text("联网更新")');
+      for(const k of ['favorites','releases'])retained[k]=await get(k);
+      assert.ok(retained.favorites.includes(marker));assert.ok(retained.releases.includes('v1.0'));continue;
+    }
     switch(names[i]){
-      case '1.1.14':
-        await nav('收藏');await click('.fav-card');await p.fill('#favNote',marker);await click('#favoritePanel [data-submit]');
-        await click('article h3');await click('[data-act=watch]');await p.waitForSelector('[data-watch]:has-text("已订阅")');
-        await click('[data-act="关闭"]');await click('article [data-act=ghRead]');
-        await click('.xb-save button:enabled');await p.waitForSelector('.xb-save button:text("联网更新")');
-        for(const k of ['favorites','releases'])retained[k]=await get(k);
-        assert.ok(retained.favorites.includes(marker));assert.ok(retained.releases.includes('v1.0'));break;
       case '1.1.15':
         assert.ok(await p.evaluate(()=>xgitBackup.encode(localStorage,true).includes('旧备注')));
         assert.ok(await p.evaluate(()=>!xgitBackup.encode(localStorage,false).includes('旧备注')));break;
@@ -70,8 +77,16 @@ for(const order of [names.map((_,i)=>i),[0,9]])await fixture(async({p,click,nav,
           const {stores}=await xgitTransfer.unseal(document.querySelector('#xgTransfer [data-cipher]').value,'upgrade-only mock phrase');
           return stores.base.includes('旧备注')&&stores.trials.includes('历史试用结果')&&stores.reports.includes('Upgrade fixture')&&stores.knowledge.includes('旧知识库内容');
         }));break;
-      case '2.0.0':{
+      case '2.0.0':
+      case '2.1.0':
+      case '2.1.1':
+      case '2.0.1':{
         await nav('收藏');assert.equal(await p.innerText('.fav-note'),marker);
+        if(['2.1.0','2.1.1'].includes(names[i])) {
+          assert.equal(await p.locator('[data-act=versionLibrary]').count(),1);
+          assert.ok(await p.locator('[data-xgc=saved]').isVisible());
+          assert.equal(await p.evaluate(()=>localStorage.getItem('xgit.finder.v1')),null);
+        }
         await click('[data-act=assistant]');const panel=await p.innerText('#xgit-assistant');
         assert.doesNotMatch(panel,/旧备注|旧知识库内容|历史试用结果/);
         if(retained.trials){assert.match(panel,/试用中/);assert.equal(await p.getAttribute('html','data-xg-theme'),'dark');}

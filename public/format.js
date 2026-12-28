@@ -25,8 +25,13 @@
     if(/website|home ?page|official site|官网|主页|官方网站/.test(name))return 'site';
     if(/example|sample|示例/.test(name))return 'sample';
   }
-  function entries(source,repo,path='',homepage=''){
-    const found=new Map(),base=`https://github.com/${repo}/blob/HEAD/${path||'README.md'}`;
+  function entries(source,repo,path='',homepage='',ref='HEAD'){
+    // Versioned readers pass the resolved commit, never an ambiguous slash ref.
+    if(typeof repo!=='string'||!(/^[\w-]+\/(?!\.{1,2}$)[\w.-]+$/.test(repo))||
+        typeof ref!=='string'||(ref!=='HEAD'&&!/^[a-f\d]{40}$/i.test(ref))||typeof path!=='string'||
+        (path&&path.split('/').some(v=>!v||/^\.{1,2}$|[\\?#%\p{Cc}\p{Cs}]/u.test(v))))return [];
+    const root=`/${repo}/blob/${ref}/`;
+    const found=new Map(),base=`https://github.com${root}${(path||'README.md').split('/').map(encodeURIComponent).join('/')}`;
     function add(raw,label,origin='README'){
       if(!raw||raw.length>350||/^(?:#|\/\/)|[\\\s\p{Cf}]/u.test(raw))return;
       const u=safe(raw,base);
@@ -35,7 +40,7 @@
       if(!u||u.port||!/^([a-z0-9-]+\.)+[a-z][a-z0-9-]+$/i.test(u.hostname)||
         /(?:^|\.)(localhost|local|internal|appassets\.androidplatform\.net|shields\.io|badgen\.net|githubassets\.com|star-history\.com|trendshift\.io|discord\.gg|discord\.com|t\.me|twitter\.com|x\.com|opencollective\.com|patreon\.com|bit\.ly|t\.co|tinyurl\.com)$/.test(u.hostname)||
         /\.(?:svg|gif|png|jpe?g|webp|zip|gz|apk|exe|dmg|msi|deb|rpm|7z|tar|aab)(?:$|\/)|\/(?:login|oauth|settings|authorize|sponsors?|signup|donate|actions|releases\/(?:latest\/)?download)(?:\/|$)/i.test(u.pathname))return;
-      if(!/^https:\/\//i.test(raw)&&!u.pathname.startsWith('/'+repo+'/blob/HEAD/'))return;
+      if(!/^https:\/\//i.test(raw)&&!u.pathname.startsWith(root))return;
       if([...u.searchParams.keys()].some(k=>/token|secret|password|auth|key|code|session|redirect|signature|^url$|^next$/i.test(k))||/token|secret|password|api_key/i.test(u.hash))return;
       for(const k of [...u.searchParams.keys()])if(/^utm_|^(?:fbclid|gclid)$/i.test(k))u.searchParams.delete(k);
       const clean=String(label).replace(/[\p{Cf}\p{Cc}]/gu,' ').replace(/\s+/g,' ').trim().slice(0,60);
@@ -97,8 +102,20 @@
   window.xgitEntries=Object.freeze({entries,entryCard});
   window.xgitMarkdown = (text, {repo,images=false,ref='HEAD',path='',diagrams=false,allowedLinks}={}) => {
     const source = String(text||'').slice(0,200000);
-    const dir=String(path).split('/').slice(0,-1).map(v=>encodeURIComponent(v)+'/').join('');
-    const root = /^[\w-]+\/[\w.-]+$/.test(repo||'') ? `https://github.com/${repo}/blob/${encodeURIComponent(ref)}/${dir}` : undefined;
+    const valid=typeof repo==='string' && /^[\w-]+\/(?!\.{1,2}$)[\w.-]+$/.test(repo) && typeof ref==='string' &&
+      ref.split('/').every(v=>v&&!/^\.{1,2}$|[\\?#%\p{Cc}\p{Cf}\p{Cs}]/u.test(v)) && typeof path==='string' &&
+      (!path || path.split('/').every(v=>v&&!/^\.{1,2}$|[\\?#%\p{Cc}\p{Cs}]/u.test(v)));
+    const root=valid?`https://github.com/${repo}/blob/${encodeURIComponent(ref)}/`:undefined;
+    const base=root && root+(path||'README.md').split('/').map(encodeURIComponent).join('/');
+    // Relative Markdown may climb a directory, not the repo or revision. A
+    // repository-root-relative link also belongs to this exact snapshot.
+    function resolve(raw) {
+      if(!raw)return;
+      if(!root || /^https:\/\//i.test(raw))return safe(raw);
+      if(/^(?:\/\/|[a-z][\w+.-]*:)|[\\\p{Cc}\p{Cf}]|%(?:2f|5c|25|00)/iu.test(raw))return;
+      const u=raw.startsWith('/')?safe(raw.slice(1),root):safe(raw,base);
+      if(u?.href.startsWith(root))return u;
+    }
     const engine=images&&root?repoMd:md;
     const tokens=engine.parse(source,{});
     const html = engine.renderer.render(tokens,engine.options,{});
@@ -110,13 +127,22 @@
       ALLOWED_ATTR:['href','src','alt','title','colspan','rowspan','start'],
     });
     for(const a of fragment.querySelectorAll('a')) {
-      const u=safe(a.getAttribute('href')||'',root);
+      const u=resolve(a.getAttribute('href'));
       if(!u || (allowedLinks&&!allowedLinks.has(u.href))) {a.replaceWith(...a.childNodes);continue;}
       a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';
     }
     for(const img of fragment.querySelectorAll('img')) {
-      const u=safe(img.getAttribute('src')||'',root);
+      const u=resolve(img.getAttribute('src'));
       if(!u || !/(^|\.)(github\.com|githubusercontent\.com)$/.test(u.hostname)) {img.replaceWith(img.alt||'');continue;}
+      if(globalThis.xgitAccount?.requiresApi?.() && (u.hostname==='raw.githubusercontent.com' || u.hostname==='api.github.com' ||
+         u.hostname==='github.com' && /^\/[^/]+\/[^/]+\/(?:blob|raw)\//.test(u.pathname))){
+        const label=img.alt || '在 GitHub 查看图片';
+        const dest=u.hostname==='raw.githubusercontent.com'?u.href.replace(/^https:\/\/raw\.githubusercontent\.com\/([^/]+\/[^/]+)\//,'https://github.com/$1/blob/'):
+          u.href.replace(/^https:\/\/github\.com\/([^/]+\/[^/]+)\/raw\//,'https://github.com/$1/blob/');
+        if(img.closest('a') || !dest.startsWith('https://github.com/') || allowedLinks && !allowedLinks.has(dest))img.replaceWith(label);
+        else {const a=document.createElement('a');a.href=dest;a.textContent=label+' ↗';a.dataset.xrExternal='';a.target='_blank';a.rel='noopener noreferrer';img.replaceWith(a);}
+        continue;
+      }
       img.referrerPolicy='no-referrer'; img.loading='lazy';img.setAttribute('loading','lazy');
       img.src=u.href.replace(/^https:\/\/github\.com\/([^/]+\/[^/]+)\/blob\//,'https://raw.githubusercontent.com/$1/');
     }

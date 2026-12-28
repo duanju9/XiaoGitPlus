@@ -28,10 +28,10 @@ try{
   const count=await page.locator('article').count();console.log('cards:',count);assert(count>0);
   await page.screenshot({path:output+'/home.png'});
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1));
-  await page.locator('article h3').first().click();
+  await page.locator('article .art').first().click();
   await page.click('dialog[open] [data-act="收藏"]');
   await page.click('dialog[open] [data-act="关闭"]');
-  await page.click('aside [data-nav="收藏"]');
+  await page.click('[data-xgc=saved]');
   await page.click('.fav-card');await page.fill('#favNote','iOS 本机测试');
   await page.click('#favoritePanel [data-submit]');
   assert.equal(await page.innerText('.fav-note'),'iOS 本机测试');
@@ -39,7 +39,8 @@ try{
   await page.click('[data-act=tab2]');await page.waitForSelector('#releaseBox');
   await page.click('[data-act=bookshelf]');await page.waitForSelector('#bookshelf-dialog[open]');
   await page.click('#bookshelf-dialog .xb-bar button');
-  await page.click('aside [data-nav="设置"]');assert.equal(await page.locator('#keepKey').getAttribute('type'),'hidden');assert.equal(await page.locator('[data-act=cloudSync]').count(),0);
+  await page.click('[data-xgc=menu]');await page.click('aside [data-nav="设置"]');
+  assert.equal(await page.locator('#keepKey').getAttribute('type'),'hidden');assert.equal(await page.locator('[data-act=cloudSync]').count(),0);
   assert.equal(await page.locator('#androidUpdate').count(),0);
   console.log('PASS: local annotation, release inbox and offline shelf entry, no Android update controls');
   await page.evaluate(()=>{xgitMobile.configure('https://mock.example.org','only-a-test');});

@@ -19,6 +19,7 @@ assets.mkdir(parents=True)
 for name in ['package.json','main.cjs','github.cjs','preload.cjs','services.cjs','icon.png']:
     shutil.copyfile(src/name, app/name)
 shutil.copyfile(root/'github.mjs', app/'github.mjs')
+shutil.copyfile(root/'github.mjs', assets/'github.js')
 shutil.copyfile(root/'LICENSE', app/'LICENSE.txt')
 for name in ['account.js','app.js','bookshelf.css','bookshelf.js','data.json','extras.css','favorites.css','favorites.js','format.js','immersive.js','inbox.js','reader.css','reader.js','releases.js','research.js','style.css','sync.js']:
     shutil.copyfile(root/'public'/name, assets/name)

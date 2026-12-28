@@ -49,13 +49,14 @@
   const recent = items => items.slice().sort((a,b) => b.at - a.at);
   const summary = item => `${states[item.status]} · ${platforms[item.platform]} · 自查 ${item.checks.length}/${Object.keys(steps).length}`;
 
-  // The shared research loader can use a signed account and enumerate directories.
-  // Here we only request the two fixed anonymous README endpoints, never a returned URL.
+  // Only two fixed README endpoints. A 404 may try discovery through the
+  // same transport; no returned URL, directory walk or anonymous retry.
+  const channel = () => globalThis.xgitAccount?.channel?.() || 'GitHub 公开访问 · 未登录';
   async function readme(id, signal, active) {
-    const get = (url, accept) => fetch(url, {method:'GET', credentials:'omit', redirect:'error',
+    const get = (url, accept) => (globalThis.xgitAccount?.githubFetch || fetch)(url, {method:'GET', credentials:'omit', redirect:'error',
       referrerPolicy:'no-referrer', cache:'no-store', signal, headers:{Accept:accept}});
     let res = await get(`https://raw.githubusercontent.com/${id}/HEAD/README.md`, 'text/plain');
-    const discover = res.status === 404 && !res.redirected;
+    const discover = res.status === 404 && !res.redirected && res.headers.get('X-RateLimit-Remaining') !== '0' && !res.headers.has('Retry-After');
     if (discover && active() && !signal.aborted) {
       res.body?.cancel().catch(() => {});
       res = await get(`https://api.github.com/repos/${id}/readme`, 'application/vnd.github+json');
@@ -64,7 +65,7 @@
     if (!active() || !res.ok || res.redirected || /text\/html/i.test(res.headers.get('content-type')) ||
         Number(res.headers.get('content-length')) > limit) {
       res.body?.cancel().catch(() => {});
-      throw Error();
+      throw Object.assign(Error(), {status:res.status});
     }
     let text = '', path = 'README.md';
     const decoder = new TextDecoder();
@@ -188,7 +189,7 @@
     const dialog = el('dialog', 'xg2'), title = el('strong'), body = el('div', 'xg-body'), error = live('alert');
     dialog.id = 'xgit-trials'; title.id = 'xgit-trials-title'; title.tabIndex = -1;
     dialog.setAttribute('aria-labelledby', title.id);
-    let raw, items = [], filter = '', stale = false, pending, dirty;
+    let raw, items = [], filter = '', stale = false, pending, dirty, refreshReader;
     const active = () => dialog.open && !stopped();
     const find = id => items.find(row => row.id.toLowerCase() === id.toLowerCase());
     function read() {
@@ -217,6 +218,7 @@
       stale = true; cancelRead(); fail('其他页面已更改试用记录。请先复制未保存的结果，再关闭重开。');
     }
     function storageChanged(event) { if (active() && (event.key === key || event.key === null)) conflict(); }
+    function accountChanged() { refreshReader?.(); }
     function commit(next) {
       if (!active()) return false;
       let value;
@@ -230,6 +232,7 @@
     }
     function dispose() {
       cancelRead(); window.removeEventListener('storage', storageChanged);
+      refreshReader = null; window.removeEventListener('xgit-account-changed', accountChanged);
       items = []; raw = null; dirty = null; body.replaceChildren(); dialog.remove();
     }
     function close() { if (dialog.open) dialog.close(); dispose(); }
@@ -255,7 +258,7 @@
       return b;
     }
     function page(name, back = false) {
-      dirty=null;cancelRead(); title.textContent = name;
+      dirty=null;refreshReader=null;cancelRead(); title.textContent = name;
       const head = el('div', 'xg-head', title);
       if (back) head.append(button('返回清单', ()=>leave(catalog)));
       head.append(button('关闭', ()=>leave(close)));
@@ -318,24 +321,33 @@
       const slot = el('div'), loading = live(), plan = el('textarea');
       const load = button('读取公开 README', async () => {
         if (stale || pending) return;
+        const epoch = globalThis.xgitAccount?.epoch?.();
         const controller = pending = new AbortController();
-        const current = () => active() && pending === controller && slot.isConnected;
+        const current = () => active() && pending === controller && slot.isConnected && epoch === globalThis.xgitAccount?.epoch?.();
         const timer = setTimeout(() => controller.abort(), 10000);
-        load.disabled = true; slot.replaceChildren(); loading.textContent = '正在匿名读取…';
+        load.disabled = true; slot.replaceChildren(); loading.textContent = '正在读取公开 README…';
         evidence = null; refresh();
         try {
           const doc = await readme(id, controller.signal, current);
           if (!current() || controller.signal.aborted) return;
           evidence = analyze(doc, id); showEvidence(slot, id, evidence); refresh();
           loading.textContent = '已读取，仅供本次查看。';
-        } catch {
-          if (current()) loading.textContent = '未读到公开 README，可能是网络、访问限制或文件过大。请稍后重试或阅读仓库。';
+        } catch (e) {
+          if (current()) loading.textContent = [401, 403, 409, 429].includes(e?.status) ?
+            globalThis.xgitAccount?.readError?.(e.status) || 'GitHub 访问受限，请稍后重试。' :
+            '未读到公开 README，可能是网络、访问限制或文件过大。请稍后重试或阅读仓库。';
         } finally {
           clearTimeout(timer);
           if (pending === controller) { pending = null; load.disabled = false; }
         }
       });
-      body.append(card(el('strong', '', '安装与试用入口'), note('点击后仅向 GitHub 匿名读取公开 README，不访问其中的链接，不调用模型。'), actions(load), loading, slot));
+      // Switching accounts must not discard an unsaved trial note.
+      const transport = note(channel());
+      refreshReader = () => {
+        transport.textContent = channel();
+        if (pending) { cancelRead(); load.disabled = false; loading.textContent = '账号已切换，请重新读取。'; }
+      };
+      body.append(card(el('strong', '', '安装与试用入口'), transport, note('点击后仅读取公开 README，不访问其中的链接，不调用模型。'), actions(load), loading, slot));
 
       const platform = el('select'), hint = note(''), checks = el('div');
       for (const [value, label] of Object.entries(platforms)) {
@@ -411,6 +423,7 @@
       try { ({raw, items} = read()); }
       catch (e) { page('试用清单'); fail(e.message); return; }
       window.addEventListener('storage', storageChanged);
+      window.addEventListener('xgit-account-changed', accountChanged);
       if (id == null) catalog();
       else if (validId(id)) detail(find(id)?.id || id);
       else { catalog(); fail('无效的仓库名，请使用 owner/repo。'); }

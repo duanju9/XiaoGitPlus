@@ -73,11 +73,11 @@ const readTrend=period=>window.webkit.messageHandlers.trend.postMessage(period);
 window.xgitMobile=Object.freeze({has:base=>!!secret&&endpoint===base,saved:()=>false,clear,configure,chat,
   stream:window.xgitStream.start,translate:texts=>window.xgitOffline.translate(texts),
   trending:(period='daily')=>github('/trending',new URLSearchParams({since:period}),readTrend)});
-window.xiaogitStandalone=async url=>{
+window.xiaogitStandalone=async (url,signal)=>{
   if(url==='/data.json')return curated;
   if(url==='/status')return {ready:false};
   const {pathname,searchParams}=new URL(url,'https://local.invalid/');
-  return github(pathname,searchParams,readTrend);
+  return github(pathname,searchParams,readTrend,signal);
 };
 document.querySelector('.logo').addEventListener('click',event=>event.preventDefault());
 document.addEventListener('input',e=>{

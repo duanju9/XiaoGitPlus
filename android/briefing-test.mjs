@@ -139,6 +139,29 @@ try {
   assert.equal(calls.length, count);
   view.close();
 
+  // Switching sessions resets the previous anonymous pause and cancels a
+  // two-release comparison before it can send the second request as a new user.
+  const signed = [];
+  let epoch = 0, serve = () => response(meta), finishSigned;
+  w.xgitAccount = {user:() => ({login:'fixture'}), epoch:() => epoch, channel:() => 'GitHub 官方 API · 已登录',
+    readError:code => `登录检查 ${code}`, githubFetch:async (url, init) => { signed.push({url, init}); return serve(url); }};
+  const changeAccount = () => { epoch++; w.dispatchEvent(new w.Event('xgit-account-changed')); };
+  changeAccount(); view.open(); choose('仓库', repo);
+  assert.match(text(), /官方 API · 已登录/); assert.doesNotMatch(text(), /匿名/);
+  click(check); await flush(); assert.match(text(), /已归档/);
+  serve = url => response(url.endsWith('/2') ? release(second, 'base') : release(latest, 'head'));
+  click(compare); await flush(); assert.match(text(), /目标版新增 1 行/);
+  assert.deepEqual(signed.map(c => c.url), [api, api+'/releases/2', api+'/releases/3']);
+  serve = () => new Response(null, {status:401});
+  click(compare); await flush(); assert.match(text(), /登录检查 401/);
+  serve = () => new Promise(resolve => { finishSigned = resolve; });
+  click(compare); changeAccount();
+  assert.ok(signed.at(-1).init.signal.aborted);
+  finishSigned(response(release(second, 'stale'))); await flush();
+  assert.equal($('dialog[open]'), null);
+  assert.equal(signed.length, 5); assert.equal(calls.length, count);
+  delete w.xgitAccount;
+
   const live = create();
   for (const cancel of [() => click('取消请求'), () => choose('基准版本', '1'), () => choose('仓库', 'team/other'),
     () => $('dialog').close(), () => live.close()]) {
@@ -190,5 +213,5 @@ try {
   assert.deepEqual(errors, []);
   assert.deepEqual(alerts, []);
   assert.equal(w.localStorage.length + w.sessionStorage.length, 0);
-  console.log('PASS: local weekly briefing, owner/repo filters, anonymous health and notes, safe links, bounds, cancellation and stale replies');
+  console.log('PASS: local weekly briefing, owner/repo filters, signed and public health/notes, safe links, bounds, cancellation and stale replies');
 } finally { w.close(); }

@@ -2,11 +2,11 @@ import fs from "node:fs";
 const read = path => fs.readFileSync(path, "utf8");
 const script = `
 ${read("github.mjs")}
-globalThis.xiaogitStandalone = async url => {
+globalThis.xiaogitStandalone = async (url, signal) => {
   if (url === "/data.json") return ${read("public/data.json")};
   if (url === "/status") return {ready:false};
   const {pathname, searchParams} = new URL(url,"https://localhost");
-  return github(pathname, searchParams);
+  return github(pathname, searchParams, undefined, signal);
 };
 ${read("public/app.js")}
 `;

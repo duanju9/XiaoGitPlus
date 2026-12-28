@@ -86,7 +86,7 @@
       if (now < pausedUntil || attempts.length >= 20) throw new Notice('检查过于频繁，请稍后再试。');
       attempts.push(now);
       const url = `https://api.github.com/repos/${repo}` + (id === undefined ? '' : `/releases/${id}`);
-      const response = await fetch(url, {
+      const response = await (globalThis.xgitAccount?.githubFetch || fetch)(url, {
         method:'GET', mode:'cors', credentials:'omit', redirect:'error', cache:'no-store',
         referrerPolicy:'no-referrer', headers:{Accept:'application/vnd.github+json'}, signal
       });
@@ -97,10 +97,9 @@
         const retry = headers.get('Retry-After');
         const until = /^\d+$/.test(retry) ? now + Number(retry) * 1000 : Date.parse(retry) || 0;
         pausedUntil = Math.min(now + hour, Math.max(now + 60_000, until, Number(headers.get('X-RateLimit-Reset')) * 1000 || 0));
-        if (!response.ok) throw new Notice('GitHub 访问受限，请稍后再试。');
       }
       if (status === 404) throw new Notice(id ? '找不到该公开版本，请先更新订阅。' : '未找到公开仓库，可能已改名、转移、删除或转为私有。');
-      if (!response.ok) throw new Notice('GitHub 暂时无法提供此内容。');
+      if (!response.ok) throw Object.assign(new Notice('GitHub 暂时无法提供此内容。'), {status});
       return readJSON(response, signal);
     };
   }
@@ -144,8 +143,7 @@
   }
 
   function create({rows, stopped = () => false, toast}) {
-    const load = client(stopped);
-    let dialog, cancel;
+    let load = client(stopped), dialog, cancel;
     function close() {
       const old = dialog;
       dialog = null;
@@ -153,6 +151,9 @@
       if (old?.open) old.close();
       old?.remove();
     }
+    window.addEventListener?.('xgit-account-changed', () => {
+      close(); load = client(stopped);
+    });
 
     function tools({repo, entries, checkedAt}) {
       const health = el('div'), diff = el('div');
@@ -167,7 +168,8 @@
       let base, head;
       const validPair = () => base && head && base.id !== head.id && base.tag !== head.tag;
       async function run(output, task) {
-        const visible = () => dialog?.open && output.isConnected && !stopped();
+        const epoch = globalThis.xgitAccount?.epoch?.();
+        const visible = () => dialog?.open && output.isConnected && !stopped() && epoch === globalThis.xgitAccount?.epoch?.();
         if (cancel || !visible()) return;
         const controller = new AbortController();
         function finish(result) {
@@ -195,14 +197,16 @@
           if (visible()) finish(result);
           else abort();
         } catch (error) {
-          const message = error instanceof Notice ? error.message : '读取失败，请检查网络或核对仓库是否已改名。';
+          const message = [401, 403, 409, 429].includes(error?.status) ?
+            globalThis.xgitAccount?.readError?.(error.status) || 'GitHub 访问受限，请稍后再试。' :
+            error instanceof Notice ? error.message : '读取失败，请检查网络或核对仓库是否已改名。';
           abort(visible() ? message + '本机周报未受影响。' : '');
         }
       }
 
       const last = Number.isSafeInteger(checkedAt) && checkedAt > 0 && checkedAt <= 8.64e15 ? date(checkedAt) : '未知';
       const panel = el('div', 'xg-card', el('strong', '', repo), el('div', '', hint(`上次检查版本：${last}`)),
-        el('div', '', hint('点检查或对比时才匿名读取 GitHub 公开数据。')), actions(check), health);
+        el('div', '', hint((globalThis.xgitAccount?.channel?.() || 'GitHub 公开访问 · 未登录')+'。点检查或对比时才读取公开数据。')), actions(check), health);
       if (entries.length < 2) {
         panel.append(hint('本机不足两个正式版，暂不能对比。'));
         return panel;

@@ -132,14 +132,19 @@
       rows = next;
     }
 
-    // A simple CORS GET works without a preflight or account access. Bound retries
-    // and share in-flight requests even when checking the app and its repo together.
+    // Only share requests and rate limits within the current GitHub session.
     const cache = new Map(), pending = new Map(), controllers = new Set();
     let attempts = [], pauseUntil = 0;
+    function resetTransport() {
+      for (const controller of controllers) controller.abort();
+      controllers.clear(); cache.clear(); pending.clear();
+      attempts = []; pauseUntil = 0;
+    }
+    window.addEventListener?.('xgit-account-changed', resetTransport);
     async function request(repo, controller) {
       const timer = setTimeout(() => controller.abort(), 10_000);
       try {
-        const response = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=${pageSize}`, {
+        const response = await (globalThis.xgitAccount?.githubFetch || fetch)(`https://api.github.com/repos/${repo}/releases?per_page=${pageSize}`, {
           method: 'GET', mode: 'cors', credentials: 'omit', redirect: 'error', cache: 'no-store',
           referrerPolicy: 'no-referrer', signal: controller.signal, headers: {Accept: 'application/vnd.github+json'}
         });
@@ -150,8 +155,8 @@
         }
         if (response.status === 304) return null;
         if (!response.ok) {
-          if (response.status === 403 || response.status === 429) throw new ReleaseError('GitHub 访问受限，请稍后重试');
-          throw new ReleaseError(response.status === 404 ? '未找到公开仓库' : 'GitHub 暂时无法提供版本列表');
+          const {status} = response;
+          throw Object.assign(new ReleaseError(status === 404 ? '未找到公开仓库' : 'GitHub 暂时无法提供版本列表'), {status});
         }
         const page = await readPage(response, repo === appRepo);
         if (controller.signal.aborted) throw Error();
@@ -160,6 +165,10 @@
         active();
         if (controller.signal.aborted) throw Error('版本检查已取消或超时');
         controller.abort();
+        if ([401, 403, 409, 429].includes(e?.status)) {
+          const reason = globalThis.xgitAccount?.readError?.(e.status) || 'GitHub 访问受限，请稍后重试';
+          throw Object.assign(new ReleaseError(reason), {status:e.status});
+        }
         if (e instanceof ReleaseError) throw e;
         throw Error('无法读取 GitHub 版本列表，请检查网络后重试');
       } finally { clearTimeout(timer); }
@@ -264,8 +273,10 @@
     async function checkApp(currentVersion) {
       const current = typeof currentVersion === 'string' && version(currentVersion.startsWith('v') ? currentVersion : 'v' + currentVersion);
       if (!current) throw Error('当前应用版本无效');
+      const epoch = globalThis.xgitAccount?.epoch?.();
       const page = await load(appRepo);
       active();
+      if (epoch !== globalThis.xgitAccount?.epoch?.()) throw Error('账号已切换，版本检查已停止');
       if (!page) throw Error('未能获取应用版本');
       if (!page.app) return null;
       const {tag, body, parts} = page.app;
@@ -273,9 +284,8 @@
     }
     function stop() {
       stopped = true;
-      for (const controller of controllers) controller.abort();
-      cache.clear();
-      pending.clear();
+      window.removeEventListener?.('xgit-account-changed', resetTransport);
+      resetTransport();
     }
     return Object.freeze({list, subscribe: repo => refresh(repo, true), unsubscribe, markRead, cancel,
       check: repo => refresh(repo, false), checkApp, stop, get error() { return error; }});

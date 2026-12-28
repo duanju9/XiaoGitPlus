@@ -34,7 +34,7 @@ project=entry('isa = PBXProject; buildConfigurationList = '+project_settings+'; 
 contents='// !$*UTF8*$!\n{\n\tarchiveVersion = 1;\n\tclasses = {};\n\tobjectVersion = 56;\n\tobjects = {\n'+'\n'.join(objects)+'\n\t};\n\trootObject = '+project+';\n}\n'
 meta=plistlib.loads((app/'Info.plist').read_bytes());meta['CFBundleIdentifier']='$(PRODUCT_BUNDLE_IDENTIFIER)'
 for k in ['UIDeviceFamily','CFBundleSupportedPlatforms','MinimumOSVersion']:meta.pop(k,None)
-output=build/'XiaoGitPlus-1.1.13-Xcode.zip'
+output=build/f"XiaoGitPlus-{meta['CFBundleShortVersionString']}-Xcode.zip"
 with zipfile.ZipFile(output,'x',compression=zipfile.ZIP_DEFLATED) as z:
     z.writestr(root+'XiaoGitPlus.xcodeproj/project.pbxproj',contents)
     z.writestr(root+'Info.plist',plistlib.dumps(meta))

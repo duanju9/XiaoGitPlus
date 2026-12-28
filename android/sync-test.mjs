@@ -1,6 +1,7 @@
 // Two isolated storage origins, a shared in-memory Gist service and real WebCrypto.
 // Never use a network connection, real login or paid model for this test.
 import assert from 'node:assert/strict';
+import {touch as click} from './ui-nav.mjs';
 import {createRequire} from 'node:module';
 import {webcrypto} from 'node:crypto';
 import {readFileSync,writeFileSync} from 'node:fs';
@@ -10,7 +11,6 @@ const context=await browser.newContext({viewport:{width:360,height:780},isMobile
 const dir=process.argv[2],files=new Map(),errors=[],pw='correct-test-phrase-642';
 let scope=false,uid='12345',loseReply=false,writes=0,calls=0,broken=false;
 const read=p=>p.evaluate(()=>JSON.parse(localStorage.xgit));
-const click=(p,s)=>p.locator(s).first().click();
 const msg=(p,s)=>p.waitForFunction(s=>document.querySelector('#syncMessage')?.innerText.includes(s)&&!document.querySelector('#syncPanel button:disabled'),s);
 const open=async p=>{await click(p,'aside [data-nav="设置"]');await click(p,'[data-act=cloudSync]');};
 const check=async p=>{await click(p,'#syncCheck');await msg(p,'尚未上传');};
@@ -39,8 +39,13 @@ async function phone(label,initial){
     if(action==='activate')return ok({open:true,copied:true});
     if(action==='cancel')return ok({login:'alice'});
     if(action==='logout')return ok({login:''});
-    if(action==='api'){
-      assert.equal(v.method,'GET');
+    if(action==='api' || action==='publicGet'){
+      if(action==='publicGet'){
+        assert.equal(v.as,'alice');assert.deepEqual(Object.keys(v).sort(),['as','path','raw']);
+        assert.doesNotMatch(payload,/test-phrase|secret-archive|never-sync-this|private model|never-upload/);
+        if(v.path.startsWith('/search/repositories?'))return ok({items:[]});
+        if(v.path.endsWith('/git/trees/HEAD?recursive=1'))return ok({tree:[],truncated:false});
+      }else assert.equal(v.method,'GET');
       if(v.path.endsWith('/readme'))return ok({type:'file',encoding:'base64',path:'README.md',content:Buffer.from('This is a demonstration for an open source project.').toString('base64')});
       return ok({full_name:'org/base',private:false,visibility:'public'});
     }

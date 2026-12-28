@@ -98,6 +98,33 @@ try {
   assert.match(text(), /未读到公开 README/); assert.equal($('a'), null);
   queue.push(new Response('x'.repeat(160001))); click(load); await flush(); assert.match(text(), /未读到公开 README/);
 
+  // A signed 404 may discover another README location, but both requests
+  // stay on the account transport. A switch preserves unsaved editor text.
+  const anonymous = requests.length, signed = [], replies = [];
+  let epoch = 1, complete;
+  w.xgitAccount = {user:() => ({login:'fixture'}), channel:() => 'GitHub 官方 API · 已登录', epoch:() => epoch,
+    readError:code => `登录读取 ${code}`, githubFetch:async (url, init) => { signed.push({url, init}); return replies.shift(); }};
+  const changed = () => w.dispatchEvent(new w.Event('xgit-account-changed'));
+  changed(); assert.match(text(), /官方 API · 已登录/); assert.doesNotMatch(text(), /匿名/);
+  replies.push(new Response(source)); click(load); await flush();
+  assert.equal($('a').href, blob+'README.md');
+  replies.push(new Response(null, {status:404}), Response.json(nested)); click(load); await flush();
+  assert.equal($('a').href, blob+nested.path);
+  assert.deepEqual(signed.map(c => c.url), [raw, raw, metadata]);
+  for (const status of [401,403,409,429]) {
+    replies.push(new Response(null, {status})); click(load); await flush();
+    assert.ok(text().includes(`登录读取 ${status}`)); assert.equal($('a'), null);
+  }
+  $('textarea:not([readonly])').value = '保留未保存结果';
+  replies.push(new Promise(resolve => { complete = resolve; })); click(load);
+  epoch++; delete w.xgitAccount; changed();
+  assert.ok(signed.at(-1).init.signal.aborted); assert.ok(!find(load).disabled);
+  complete(new Response(null, {status:404})); await flush();
+  assert.equal($('textarea:not([readonly])').value, '保留未保存结果');
+  assert.match(text(), /未登录/); assert.equal(api.snapshot(), before);
+  assert.equal(requests.length, anonymous); assert.equal(signed.length, 8);
+  $('textarea:not([readonly])').value = result;
+
   click('改为在用'); assert.equal(api.list()[0].status, 'using'); api.close();
   api.open('team/DEMO'); assert.equal(find('加入试用'), undefined); assert.equal($('textarea:not([readonly])').value, result);
   click('搁置'); click('返回清单'); $('input').value = 'https://github.com/team/other.git'; click('加入试用');
@@ -146,5 +173,5 @@ try {
     assert.equal(init.body, undefined); assert.deepEqual(Object.keys(init.headers), ['Accept']);
   }
   assert.deepEqual(errors, []); assert.equal(queue.length, 0);
-  console.log('PASS: local trials, status, checklist, anonymous README evidence, safe links and plan, merge, quota, corruption, stale writes, stop and erase');
+  console.log('PASS: local trials, status, checklist, signed and public README evidence, safe links and plan, merge, quota, corruption, stale writes, stop and erase');
 } finally { w.close(); }

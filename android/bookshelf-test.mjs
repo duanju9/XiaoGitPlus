@@ -1,6 +1,7 @@
 // Run from site/: node android/bookshelf-test.mjs <staged Android build directory>
 // Only serve staged assets and fixtures. Block even the fixture hosts while reading.
 import assert from 'node:assert/strict';
+import {navigate} from './ui-nav.mjs';
 import {createRequire} from 'node:module';
 import {readFileSync} from 'node:fs';
 const {chromium} = createRequire(import.meta.url)('playwright');
@@ -14,6 +15,7 @@ const next = '# 更新后的说明\n\n[相对链接](./guide.md) [站外](https:
   '<img src="https://example.org/pixel" onerror="alert(1)"><button data-act="labAsk">操作</button>\n\n' +
   '[危险链接](javascript:alert(2))\n\n```sh\n' + 'long-command-'.repeat(50) + '\n```\n\n' + '这一段用于测试离线阅读位置。\n\n'.repeat(120);
 const guide = '# 分支手册\n\n[下一节](./more.md)';
+const tip='a'.repeat(40);
 let update = next, offline = false;
 try {
   const p = await browser.newPage({viewport:{width:320,height:720}, isMobile:true, hasTouch:true, locale:'zh-CN'});
@@ -29,6 +31,15 @@ try {
       return r.fulfill({path:dir+'/assets'+u.pathname, headers:{'Content-Security-Policy':csp}});
     }
     const headers = {'Access-Control-Allow-Origin':'*'};
+    if(u.hostname==='api.github.com') {
+      const paths={
+        '/repos/team/demo':{id:77,full_name:'team/demo',private:false,default_branch:'main'},
+        '/repos/team/demo/git/matching-refs/heads/v2':[{ref:'refs/heads/v2',object:{type:'commit',sha:tip}}],
+        '/repos/team/demo/git/matching-refs/tags/v2':[],
+        ['/repos/team/demo/contents/manual/start.mdx?ref='+tip]:{path:'manual/start.mdx',type:'file'},
+      };
+      if(paths[u.pathname+u.search])return r.fulfill({headers,json:paths[u.pathname+u.search]});
+    }
     if (u.href === 'https://api.github.com/repos/team/demo/readme') return r.fulfill({headers, json:{
       type:'file', path:'docs/ReadMe.md', encoding:'base64', content:Buffer.from(first).toString('base64'),
       download_url:'https://outside.example/never-use'
@@ -38,7 +49,7 @@ try {
         refreshes.push(r.request().headers());
         if (update !== null) return r.fulfill({headers, body:update});
       }
-      if (['/team/demo/v2/manual/start.mdx','/team/demo/HEAD/.env.md'].includes(u.pathname)) return r.fulfill({headers, body:guide});
+      if (['/team/demo/'+tip+'/manual/start.mdx','/team/demo/HEAD/.env.md'].includes(u.pathname)) return r.fulfill({headers, body:guide});
     }
     return r.fulfill({headers, status:404, body:''});
   });
@@ -159,7 +170,7 @@ try {
   await shelf.getByText('‹ 书架').click();
   const card = shelf.locator('.xb-item').filter({hasText:'manual/start.mdx'});
   await card.locator('.xb-read').click();
-  assert.equal(await shelf.locator('a').getAttribute('href'), 'https://github.com/team/demo/blob/v2/manual/more.md');
+  assert.equal(await shelf.locator('a').getAttribute('href'), 'https://github.com/team/demo/blob/'+tip+'/manual/more.md');
   await shelf.getByText('‹ 书架').click();
   await card.getByText('删除',{exact:true}).click(); await card.getByText('取消').click();
   assert.equal((await state())[0].length, 2);
@@ -188,7 +199,7 @@ try {
   assert.deepEqual(await state(), [[],[]]);
   await p.evaluate(() => xgitReader.open('team/demo')); await submit(); await close();
   assert.deepEqual((await state())[1], [first]);
-  await p.click('aside [data-nav="设置"]'); await p.click('#clearData'); await p.click('#confirmErase');
+  await navigate(p,'设置'); await p.click('#clearData'); await p.click('#confirmErase');
   await p.waitForSelector('#notice[open]');
   assert.deepEqual(await state(), [[],[]]); assert.deepEqual(errors, []);
   console.log('PASS: manual README/Markdown copies, exact-path refresh, quota rollback, offline links, progress, delete, Android back and erase');

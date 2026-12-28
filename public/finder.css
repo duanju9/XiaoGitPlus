@@ -1,0 +1,60 @@
+/* Search owns only the result header and evidence inside an existing feed card. */
+.xgf {
+  min-width:0; max-width:100%; color:var(--xg-ink,#17243e);
+  text-align:left; line-height:1.55; overflow-wrap:anywhere; white-space:normal;
+}
+.xgf-head,.xgf-settings {
+  border:1px solid var(--xg-line,#dce2ec); background:var(--xga-paper,var(--xg-bg,#fff));
+  padding:12px 14px; border-radius:18px; margin-block:6px 12px;
+}
+.xgf .xgf-row {
+  display:flex; flex-wrap:wrap; align-items:center; gap:7px;
+  min-width:0; max-width:100%; margin-block:4px;
+}
+.xgf .xgf-row > * {min-width:0; max-width:100%; overflow-wrap:anywhere;}
+.xgf .xgf-row > h2 {font-size:1.14rem; line-height:1.4; flex:1 1 6em; margin:0;}
+.xgf .xgf-id {
+  flex:1 1 8em; font-size:1rem; font-weight:700; text-align:left;
+  user-select:all; -webkit-user-select:all; unicode-bidi:isolate;
+}
+.xgf :is(p,.xgf-note,.xgf-warn,.xgf-current) {margin:5px 0;}
+.xgf .xgf-note {color:var(--xg-muted,#586681); font-size:.84rem;}
+.xgf-method summary {min-height:44px; padding-block:11px; font-size:.84rem; cursor:pointer; color:var(--xg-muted,#586681);}
+.xgf .xgf-warn {color:var(--xga-hot,#ab2445); font-weight:600;}
+.xgf .xgf-desc {font-size:.96rem; white-space:pre-line;}
+.xgf .xgf-current {font-weight:650; color:var(--xg-accent,#254dab);}
+.xgf .xgf-btn {
+  display:inline-flex; align-items:center; justify-content:center; min-height:44px; min-width:44px;
+  border:1px solid transparent; background:var(--xg-soft,#f1f5fc); color:var(--xg-accent,#254dab);
+  border-radius:13px; font-size:.87rem; font-weight:600; line-height:1.4; padding:7px 12px;
+  max-width:100%; white-space:normal; overflow-wrap:anywhere; cursor:pointer;
+}
+.xgf .xgf-row > .clear-search {min-width:44px; border-radius:50%;}
+.xgf .xgf-btn:disabled {opacity:.55; cursor:default;}
+.xgf .xgf-btn:not(:disabled):hover {border-color:currentColor;}
+.xgf .xgf-btn:is([aria-pressed=true],.xgf-em) {
+  background:var(--xga-active,#293758); color:var(--xga-inverse,#fff);
+}
+.xgf .xgf-choice {display:flex; justify-content:start; width:100%; text-align:left; margin:6px 0;}
+.xgf :is(.xgf-btn,input,summary):focus-visible {outline:2px solid var(--xg-accent,#254dab); outline-offset:2px;}
+.xgf-why,.xgf-actions {padding-inline:5px; cursor:default;}
+.xgf-why .xgf-row,.xgf-why .xgf-note {margin:0;}
+.xgf-why .xgf-note {padding-bottom:4px;}
+.xgf .xgf-edit {
+  min-width:0; max-width:100%; width:100%; border-radius:13px; padding:10px;
+  margin:8px 0; background:var(--xg-soft,#f1f5fc);
+}
+.xgf .xgf-edit > input {
+  min-height:44px; width:100%; min-width:0; max-width:100%; font:inherit; font-size:1rem;
+  border-radius:9px; padding:8px 10px; color:inherit; background:var(--xga-paper,var(--xg-bg,#fff));
+  border:1px solid var(--xg-line,#dce2ec);
+}
+.xgf-settings > summary {cursor:pointer; min-height:44px; font-weight:650; padding:10px 0;}
+.xgf-settings .xgf-binding {padding:9px 0; border-top:1px solid var(--xg-line,#dce2ec);}
+@media (max-width:430px) {
+  .xgf-head,.xgf-settings {padding:8px 10px;}
+  .xgf .xgf-row {gap:5px;}
+  .xgf .xgf-btn {padding-inline:9px;}
+  .xgf-head [role=group] .xgf-btn {padding-inline:7px;}
+  .xgf .xgf-row > h2 {font-size:1.05rem;}
+}

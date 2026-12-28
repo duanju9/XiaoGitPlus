@@ -2,34 +2,73 @@
 (() => {
   'use strict';
   const key = 'xgit.research.v1', ttl = 30 * 60 * 1000, capacity = 1200000;
-  let cache = [], generation = 0;
-  const directories = new Map();
+  let session, policy = {};
+  function configure(options) { policy = options || {}; }
+  // Only guest materials persist. Signed-in reads use the current session's
+  // memory, never a previous login's text, tree or conversation excerpts.
+  const guest = {cache:[]};
   try {
     const saved = localStorage.getItem(key);
     if (saved && saved.length <= capacity) {
-      cache = JSON.parse(saved).filter(r => Array.isArray(r) && typeof r[0] === 'string' &&
+      const rows = JSON.parse(saved).filter(r => Array.isArray(r) && typeof r[0] === 'string' &&
         Number.isFinite(r[1]) && typeof r[2] === 'string').slice(-60);
+      // Older releases mixed the signed-in API and public probes in one cache.
+      const mixed = new Set(rows.filter(([k,,v])=>k.endsWith(':tree3-api') || (k.endsWith(':readme-origin') && v==='api'))
+        .map(([k])=>k.split(':')[0]));
+      guest.cache = rows.filter(([k])=>!mixed.has(k.split(':')[0]));
     }
   } catch { /* Private browsing or invalid old data: memory only. */ }
 
+  function invalidate() {
+    const old=session;
+    session=null;
+    for (const controller of old?.pending || []) controller.abort();
+  }
+  globalThis.addEventListener?.('xgit-account-changed',invalidate);
+  function currentSession() {
+    const account=globalThis.xgitAccount, login=account?.user?.()?.login || '', epoch=account?.epoch?.();
+    const signed=!!login || !!account?.requiresApi?.();
+    if (!session || session.login!==login || session.epoch!==epoch || session.signed!==signed) {
+      invalidate();
+      session={login,epoch,signed,store:signed?{cache:[]}:guest,directories:new Map(),pending:new Set(),results:new WeakSet()};
+    }
+    return session;
+  }
+  function context(signal,isolated=false) {
+    const session=currentSession();
+    return {session,signal,isolated,signed:session.signed};
+  }
+  class ReadError extends Error {
+    constructor(status,reason) {
+      super(reason || globalThis.xgitAccount?.readError?.(status) || ({0:'网络或响应异常',401:'请重新登录 GitHub',
+        403:'访问受限',409:'GitHub 账号已变化，请重新读取',429:'访问受限'})[status] || `HTTP ${status}`);
+      this.status=status;
+    }
+  }
+  function check(ctx) {
+    if (ctx.session!==currentSession()) throw ctx.session.denied || new ReadError(409);
+    if (ctx.signal?.aborted) throw Error('已取消');
+    if (ctx.failure) throw ctx.failure;
+  }
   function clear() {
-    generation++;
-    directories.clear();
-    cache = [];
+    invalidate();
+    guest.cache = [];
     try { localStorage.removeItem(key); } catch {}
   }
 
   // Store successful raw materials, not question-specific excerpts or errors.
-  function save() {
+  function save(ctx) {
+    if(ctx.isolated || ctx.session!==currentSession() || ctx.signal?.aborted)return;
+    const store=ctx.session.store;
     let size = 2;
-    cache = cache.slice(-60).reverse().filter(row => {
+    store.cache = store.cache.slice(-60).reverse().filter(row => {
       if (Date.now() - row[1] >= ttl) return false;
       const n = JSON.stringify(row).length + 1;
       if (size + n > capacity) return false;
       size += n;
       return true;
     }).reverse();
-    try { localStorage.setItem(key, JSON.stringify(cache)); } catch {}
+    if (!ctx.signed && !policy.readOnly && !policy.stopped?.()) try { localStorage.setItem(key, JSON.stringify(store.cache)); } catch {}
   }
 
   function checkText(text) {
@@ -38,26 +77,43 @@
     return text;
   }
 
-  async function request(url, deadline, json = false, preview = false) {
-    const ms = Math.min(preview ? 12000 : 5500, deadline - Date.now());
+  // Each signed-in sampling job has a single queue. A quota/auth/network failure
+  // stops the remaining probes before dispatch, including already queued files.
+  function request(url,deadline,json,preview,ctx) {
+    const run=()=>requestOnce(url,deadline,json,preview,ctx);
+    const result=ctx.tail?ctx.tail.then(run):run();
+    if (ctx.signed) ctx.tail=result.catch(()=>{});
+    return result;
+  }
+  async function requestOnce(url, deadline, json, preview, ctx) {
+    check(ctx);
+    const {signal,signed}=ctx;
+    const target = url.match(/^https:\/\/(?:api\.github\.com\/repos|raw\.githubusercontent\.com)\/([^/]+\/[^/?#]+)/)?.[1];
+    if (!permitted(target)) throw Error('仓库不可用或读取已取消');
+    const ms = Math.min(preview || signed ? 12000 : 5500, deadline - Date.now());
     if (ms <= 0) throw Error('超时');
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), ms);
+    const cancel = () => controller.abort(), timer = setTimeout(cancel, ms);
+    ctx.session.pending.add(controller);
+    signal?.addEventListener('abort', cancel, {once:true});
     try {
-      const res = await fetch(url, {
+      const send=globalThis.xgitAccount?.githubFetch || (!signed && globalThis.fetch);
+      if (!send) throw new ReadError(401,'GitHub 官方 API 不可用，请重新登录。');
+      const res = await send(url, {
         credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store',
         signal: controller.signal,
         headers: { Accept: json ? 'application/vnd.github+json' : 'application/vnd.github.raw+json' }
       });
-      if (!res.ok || res.redirected || /text\/html/i.test(res.headers.get('content-type'))) {
+      check(ctx);
+      if (!res.ok || (res.status && res.status !== 200) || res.redirected || (res.url && res.url !== url) || /text\/html/i.test(res.headers.get('content-type'))) {
         res.body?.cancel().catch(() => {});
-        if (!res.ok) throw Error([403, 429].includes(res.status) ? '访问受限' : `HTTP ${res.status}`);
+        if (!res.ok) throw new ReadError(res.status);
         throw Error('响应异常');
       }
       let text = '';
       // The anonymous README endpoint can return either a metadata envelope or
       // plain Markdown. Only the JSON envelope needs room for base64 overhead.
-      const readmeJson = json==='readme' && /^application\/(?:vnd\.github\+)?json\b/i.test(res.headers.get('content-type'));
+      const readmeJson = json==='readme' && (signed || /^application\/(?:vnd\.github\+)?json\b/i.test(res.headers.get('content-type')));
       const limit = readmeJson ? 1600000 : json===true ? 5000000 : preview ? 768000 : 210000;
       let truncated=false;
       if (res.body?.getReader && typeof TextDecoder !== 'undefined') {
@@ -72,44 +128,103 @@
         if (bytes >= limit) { truncated=true; reader.cancel().catch(() => {}); }
         text += decoder.decode();
       } else { text = (await res.text()).slice(0, limit); truncated=text.length===limit; }
-      if (readmeJson) return {...decodeReadme(JSON.parse(text)),source:'raw'};
+      check(ctx);
+      if (controller.signal.aborted || !permitted(target)) throw Error('响应异常');
+      if (readmeJson) return {...decodeReadme(JSON.parse(text)),source:signed?'api':'raw'};
       if (json===true) return JSON.parse(text);
-      if (preview && !text.includes('\0')) return {text,truncated};
-      if (url.endsWith('/readme') && /^\s*\{/.test(text) && /"(?:content|download_url|encoding)"\s*:/.test(text)) throw Error('响应异常');
+      if (preview && !text.includes('\0')) {
+        if (/^\s*(?:404:|bad gateway|not found\s*$|version https:\/\/git-lfs)/i.test(text)) throw Error('响应异常');
+        return {text,truncated};
+      }
+      if (json==='readme' && /^\s*\{/.test(text) && /"(?:content|download_url|encoding)"\s*:/.test(text)) throw Error('响应异常');
       if (json==='readme') return {text:checkText(text),path:'',source:'raw'};
       return checkText(text);
     } catch (e) {
-      if (controller.signal.aborted) throw Error('超时');
-      if (/^(超时|响应异常|访问受限|HTTP \d+)$/.test(e.message)) throw e;
-      throw Error('网络或响应异常');
-    } finally { clearTimeout(timer); }
+      check(ctx);
+      const error=controller.signal.aborted ? new ReadError(0,'超时') : e instanceof ReadError ? e :
+        e?.message==='响应异常' ? e : new ReadError(Number.isInteger(e?.status)?e.status:0);
+      if (signed && ([0,401,403,409,429].includes(error.status) || error.status>=500)) ctx.failure=error;
+      // A native identity mismatch or expired token may precede a profile
+      // event. Retire this session's cached reads and other pending probes now.
+      if (signed && [401,409].includes(error.status)) {
+        ctx.session.denied=error;
+        invalidate();
+      }
+      throw error;
+    } finally {
+      clearTimeout(timer); ctx.session.pending.delete(controller); signal?.removeEventListener('abort', cancel);
+    }
   }
 
   const validRepo = id => typeof id==='string' && /^[a-z\d][a-z\d-]{0,38}\/[a-z\d_.-]{1,100}$/i.test(id) && !/\/\.{1,2}$/.test(id);
-  const segment = s => typeof s==='string' && !!s && s.length<=255 && !/[\\/?#%\x00-\x1f\x7f]/.test(s) && !/^\.{1,2}$/.test(s);
+  const permitted = id => validRepo(id) && !policy.stopped?.() && (!policy.allowed || policy.allowed(id));
+  const sensitivePart = /(?:github_pat_|gh[pousr]_|sk-[\w-]{12}|\b(?:token|password|api[-_]?key|secret|authorization)[:=])/i;
+  const segment = s => typeof s==='string' && !!s && s.length<=255 && !/[\\/?#%\p{Cc}\p{Cf}\p{Cs}]/u.test(s) &&
+    !/^\.{1,2}$/.test(s) && !sensitivePart.test(s);
   const validPath = path => typeof path==='string' && path.length<=768 && path.split('/').every(segment);
   const encodePath = path => path.split('/').map(encodeURIComponent).join('/');
+  const validRef = ref => typeof ref==='string' && ref.length<=255 && !/^(?:-|@$)|[\s~^:*\[]|\.\.|@\{|\.$/.test(ref) &&
+    ref.split('/').every(part=>segment(part) && !/^\.|\.lock$/i.test(part));
+  const fullSha = sha => typeof sha==='string' && /^[\da-f]{40}$/i.test(sha);
+  // A symbolic ref is case-sensitive; a supplied commit is an immutable snapshot,
+  // even when the label also names a branch that has since moved or disappeared.
+  function version(ref,sha) {
+    if (sha!==undefined && !fullSha(sha)) throw Error('提交 SHA 无效');
+    if (ref===undefined || ref==='HEAD') ref=sha ?? 'HEAD';
+    if (!validRef(ref)) throw Error('版本引用无效');
+    if (fullSha(ref)) {
+      if (sha!==undefined && ref.toLowerCase()!==sha.toLowerCase()) throw Error('提交 SHA 不一致');
+      ref=sha=ref.toLowerCase();
+    }
+    return sha ? {ref,sha:sha.toLowerCase()} : {ref};
+  }
+  async function repository(id,signal) {
+    if (!permitted(id)) throw Error('无效或不可访问的仓库');
+    const data=await request(`https://api.github.com/repos/${id}`,Date.now()+6000,true,false,context(signal));
+    const known=policy.known?.(id);
+    if (data?.private!==false || (data.visibility!=null && data.visibility!=='public') || (known?.repoId && data.id!==known.repoId) ||
+        !validRepo(data.full_name) || data.full_name.toLowerCase()!==id.toLowerCase()) throw Error('无法核对公开仓库身份');
+    return {branch:validRef(data.default_branch)?data.default_branch:''};
+  }
+  async function commit(id,ref,ctx) {
+    check(ctx);
+    if (!permitted(id) || !validRef(ref)) throw Error('无效的仓库或版本');
+    if (ref==='HEAD' || fullSha(ref)) return ref==='HEAD'?ref:ref.toLowerCase();
+    // Resolve the heads namespace explicitly. An identically named tag must not
+    // silently take over if a tracked branch is deleted. Never pass a slash ref
+    // to a raw URL where it could instead be interpreted as a path component.
+    const data=await request(`https://api.github.com/repos/${id}/git/ref/heads/${encodePath(ref)}`,Date.now()+5500,true,false,ctx);
+    if (data?.ref!=='refs/heads/'+ref || data.object?.type!=='commit' || !fullSha(data.object.sha) ||
+        data.private || (data.visibility && data.visibility!=='public')) throw Error('分支与提交未核对成功');
+    return data.object.sha.toLowerCase();
+  }
   const rawUrl = (id,path,ref='HEAD') => `https://raw.githubusercontent.com/${id}/${encodeURIComponent(ref)}/${encodePath(path)}`;
-  function file(id,path,ref='HEAD') {
-    if(!validRepo(id)||!validPath(path)||!segment(ref)) throw Error('无效的仓库文件地址');
-    return request(rawUrl(id,path,ref),Date.now()+12000,false,true);
+  async function file(id,path,ref='HEAD',signal) {
+    if(!permitted(id)||!validPath(path)||!validRef(ref)) throw Error('无效的仓库文件地址');
+    const ctx=context(signal), at=ref==='HEAD'?ref:await commit(id,ref,ctx);
+    return request(rawUrl(id,path,at),Date.now()+12000,false,true,ctx);
   }
   // GitHub public HTML embeds immediate children; its compact paths may span several segments.
   // Never follow a download URL returned by either directory source.
-  async function list(id,path='',ref='HEAD',fresh=false) {
-    if(!validRepo(id)||!segment(ref)||(path!==''&&!validPath(path))) throw Error('无效的目录地址');
-    const key=JSON.stringify([id,path,ref]), previous=directories.get(key), epoch=generation;
-    if(!fresh && previous && Date.now()-previous.at < 300000) return previous.items;
+  async function list(id,path='',ref='HEAD',fresh=false,ctx) {
+    check(ctx);
+    if(!permitted(id)||!validRef(ref)||(path!==''&&!validPath(path))) throw Error('无效的目录地址');
+    const {directories}=ctx.session, at=ref==='HEAD'?ref:await commit(id,ref,ctx);
+    check(ctx);
+    const key=JSON.stringify([id,path,at]), previous=directories.get(key);
+    if(!ctx.isolated && !fresh && previous && Date.now()-previous.at < 300000) return previous.items;
     const prefix=path?path+'/':'';
     let rows;
-    if (globalThis.xgitMobile?.directory) {
+    if (!ctx.signed && at==='HEAD' && globalThis.xgitMobile?.directory) {
       try {rows=(await globalThis.xgitMobile.directory(id,path,ref)).items;} catch {}
     }
     if (!Array.isArray(rows)) {
       try {
-        rows=await request(`https://api.github.com/repos/${id}/contents/${encodePath(path)}?ref=${encodeURIComponent(ref)}`,Date.now()+5500,true);
-      } catch {throw Error('目录未读到，请检查网络、分支或 GitHub 限额。');}
+        rows=await request(`https://api.github.com/repos/${id}/contents/${encodePath(path)}?ref=${encodeURIComponent(at)}`,Date.now()+5500,true,false,ctx);
+      } catch (e) {if(ctx.signed || at!=='HEAD' || e.status===409)throw e;throw Error('目录未读到，请检查网络、分支或 GitHub 限额。');}
     }
+    check(ctx);
+    if(!permitted(id)) throw Error('已取消');
     if(!Array.isArray(rows)) throw Error('当前路径不是目录');
     const entries = new Map();
     for(const item of rows) {
@@ -121,22 +236,23 @@
       entries.set(name,{path:prefix+name,type});
     }
     const items=Array.from(entries.values());
-    if (epoch===generation && items.length) {
+    if (!ctx.isolated && items.length) {
       if(directories.size>=48) directories.delete(directories.keys().next().value);
       directories.set(key,{at:Date.now(),items});
     }
     return items;
   }
-  function materials(id,refresh) {
-    const prefix=id.toLowerCase()+':',epoch=generation;
-    if(refresh) cache=cache.filter(([k])=>!k.startsWith(prefix));
-    const read=k=>cache.find(([s,t])=>s===prefix+k && t<=Date.now() && Date.now()-t<ttl)?.[2];
+  function materials(id,refresh,ctx) {
+    if(ctx.isolated)return {read:()=>undefined,put:()=>{}};
+    const prefix=id.toLowerCase()+':', {store}=ctx.session;
+    if(refresh) store.cache=store.cache.filter(([k])=>!k.startsWith(prefix));
+    const read=k=>store.cache.find(([s,t])=>s===prefix+k && t<=Date.now() && Date.now()-t<ttl)?.[2];
     function put(k,value) {
-      if(epoch!==generation)return;
-      cache=cache.filter(([s])=>s!==prefix+k);
-      cache.push([prefix+k,Date.now(),value]);
+      check(ctx);
+      store.cache=store.cache.filter(([s])=>s!==prefix+k);
+      store.cache.push([prefix+k,Date.now(),value]);
     }
-    return {read,put,epoch};
+    return {read,put};
   }
 
   async function bounded(promise,ms) {
@@ -156,39 +272,39 @@
   // Never request download_url from GitHub's JSON. Only the bounded, decoded contents and
   // a validated repository-relative path can enter the shared reader/research cache.
   function decodeReadme(data) {
-    if (data?.encoding!=='base64' || typeof data.content!=='string' || data.content.length>1550000 ||
+    if (data?.encoding!=='base64' || data.private || (data.visibility && data.visibility!=='public') ||
+        typeof data.content!=='string' || data.content.length>1550000 ||
         (data.type && data.type!=='file')) throw Error('响应异常');
     const binary=atob(data.content.replace(/\s/g,''));
     const text=checkText(new TextDecoder().decode(Uint8Array.from(binary.slice(0,210000),c=>c.charCodeAt(0))));
     return {text,path:readmePath(data.path)?data.path:'',source:'api'};
   }
-  async function resolveReadme(id,store,deadline,refresh,branch) {
-    const account=store.anonymous?null:globalThis.xgitAccount, signed=!!account?.user?.();
+  async function resolveReadme(id,store,deadline,refresh,ctx) {
+    check(ctx);
     const {read,put}=store;
     const cached=read('readme'), savedPath=read('readme-path');
-    const fromCache=()=>({text:cached,path:readmePath(savedPath)?savedPath:'',source:'cache'});
-    if(cached && (!signed || read('readme-origin')==='api'||airwindows(id)&&savedPath===vstGuide))return fromCache();
+    if(cached)return {text:cached,path:readmePath(savedPath)?savedPath:'',source:'cache'};
     function remember(result) {
-      put('readme-path',result.path); put('readme-origin',result.source); put('readme',result.text);
+      check(ctx);
+      if(!permitted(id))throw Error('已取消');
+      put('readme-path',result.path); put('readme',result.text);
       return result;
     }
-    const raw=async (path,ref='HEAD')=>({text:await request(rawUrl(id,path,ref),deadline),path,source:'raw'});
+    const raw=async path=>({text:await request(rawUrl(id,path),deadline,false,false,ctx),path,source:ctx.signed?'api':'raw'});
     if(airwindows(id)){
-      try{return remember(await raw(vstGuide));}catch{ /* Fall back to discovery if upstream moves it. */ }
+      try{return remember(await raw(vstGuide));}catch(e){if(ctx.signed && e.status!==404)throw e;}
     }
-    if(signed) {
-      try {
-        const data=await bounded(account.request(`/repos/${id}/readme`),Math.min(4200,deadline-Date.now()));
-        return remember(decodeReadme(data));
-      }catch {if(cached)return fromCache();}
-    }
+    const api=()=>request(`https://api.github.com/repos/${id}/readme`,deadline,'readme',false,ctx);
+    if(ctx.signed)return remember(await api());
     let error;
     try {return remember(await raw('README.md'));} catch(e) {error=e;}
+    check(ctx);
     // Cheap direct probes also work when both REST endpoints are rate limited and no
     // native directory bridge is available. Avoid making every reader enumerate a tree.
     try {return remember(await Promise.any([raw('README.mdx'),raw('readme.md')]));} catch {}
+    check(ctx);
     async function discover() {
-      const scan=path=>bounded(list(id,path,'HEAD',refresh),Math.min(2600,deadline-Date.now()));
+      const scan=path=>bounded(list(id,path,'HEAD',refresh,ctx),Math.min(2600,deadline-Date.now()));
       const find=items=>items.filter(x=>x.type==='blob' && readmePath(x.path))
         .sort((a,b)=>a.path.length-b.path.length)[0]?.path;
       const root=await scan('');
@@ -207,22 +323,41 @@
         }));
       }));
     }
-    const probes=[discover(),request(`https://api.github.com/repos/${id}/readme`,deadline,'readme'),
-      raw('README.rst'),raw('README.MD'),raw('README')];
-    if(typeof branch==='string' && /^[\w-]{1,80}$/.test(branch) && branch!=='HEAD')probes.push(raw('README.md',branch));
+    const probes=[discover(),api(),raw('README.rst'),raw('README.MD'),raw('README')];
     try {return remember(await Promise.any(probes));} catch(e) {
-      if(e.errors?.some(x=>x.message==='访问受限'))throw Error('访问受限');
+      check(ctx);
+      const denied=e.errors?.find(x=>[401,403,429].includes(x.status));
+      if(denied)throw denied;
       throw error;
     }
   }
-  async function readmeDocument(id) {
-    if(!validRepo(id))throw Error('仓库名无效');
-    const store=materials(id,false);
-    const result=await resolveReadme(id,store,Date.now()+12000,false);
-    if(store.epoch===generation && result.source!=='cache')save();
+  // Versioned documents never enter the HEAD cache. Build every URL from
+  // the immutable commit, never download_url or the branch's current tip.
+  async function readmeAt(id,sha,ctx,deadline) {
+    if (!ctx.signed) try {
+      const text=await request(rawUrl(id,'README.md',sha),deadline,false,false,ctx);
+      return {text,path:'README.md',source:'raw'};
+    } catch (e) {
+      if (ctx.signal?.aborted || [401,403,409,429].includes(e.status)) throw e;
+    }
+    const doc=await request(`https://api.github.com/repos/${id}/readme?ref=${sha}`,deadline,'readme',false,ctx);
+    if (!readmePath(doc.path)) throw Error('未能确认该版本的 README 路径');
+    return doc;
+  }
+  async function readmeDocument(id,ref='HEAD',signal) {
+    if(!permitted(id))throw Error('仓库名无效或已被屏蔽');
+    const ctx=context(signal);
+    if(ref!=='HEAD') {
+      const sha=await commit(id,ref,ctx);
+      return {...await readmeAt(id,sha,ctx,Date.now()+12000),ref,sha};
+    }
+    const store=materials(id,false,ctx);
+    const result=await resolveReadme(id,store,Date.now()+12000,false,ctx);
+    check(ctx);
+    if(result.source!=='cache')save(ctx);
     return result;
   }
-  async function readme(id) {return (await readmeDocument(id)).text;}
+  async function readme(id,ref,signal) {return (await readmeDocument(id,ref,signal)).text;}
   const needsCode=q=>/架构|实现|源码|源代码|代码|实现原理|原理|模块|调用链|技术路线|技术栈|引擎|进程|线程|管线|渲染|调度|并发|依赖关系|目录结构|硬件|固件|原理图|电路|接线|引脚|驱动|脚本|architecture|pipeline|thread|rendering|source code|internals|implementation|how .*works|\b(?:engine|gpio|i2c|firmware|schematic|hardware|pinout)\b|\.dart\b/i.test(q);
   const uses = /use[ _-]?cases?|when to use|applications?\b|scenarios?|best for|ideal for|who (?:is|uses)|suitable for|适用|场景|用途|用例|应用领域/i;
   const features = /capabilit|features?|what (?:is|it does)|why |introduction|overview|highlights|功能|特点|能力|介绍|概述/i;
@@ -381,13 +516,14 @@
     return {line:from+1,text:lines.slice(from).join('\n').slice(0,limit).trimEnd()};
   }
 
-  async function sampleDirectories(id,question,refresh,deadline,flutter,hardware) {
+  async function sampleDirectories(id,question,refresh,deadline,flutter,hardware,ctx) {
     const found=[],dirs=[], name=id.split('/')[1].toLowerCase().replace(/-/g,'_');
     async function scan(path) {
-      if(Date.now()>deadline-4000) return;
+      if(ctx.failure || Date.now()>deadline-4000) return;
       let timer;
       try {
-        const entries=await Promise.race([list(id,path,'HEAD',refresh),new Promise((_,reject)=>{
+        const directory=list(id,path,'HEAD',refresh,ctx);
+        const entries=ctx.signed?await directory:await Promise.race([directory,new Promise((_,reject)=>{
           timer=setTimeout(()=>reject(Error('超时')),Math.min(5000,deadline-Date.now()-3500));
         })]);
         for(const x of entries) {
@@ -425,7 +561,8 @@
   function localLinks(md,id,hardware,readmePath='') {
     const paths=[],dir=readmePath.slice(0,readmePath.lastIndexOf('/')+1);
     for(const [,target] of md.matchAll(/\]\(([^)\s#?]{1,360})(?:#[^)]*)?\)/g)) {
-      const gh=target.match(/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/(tree|blob)\/[\w.-]+\/(.+)$/i);
+      // Do not reinterpret links to other revisions as evidence from HEAD.
+      const gh=target.match(/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/(tree|blob)\/HEAD\/(.+)$/);
       if(gh && gh[1].toLowerCase()!==id.toLowerCase())continue;
       const path=(gh?gh[3]:dir+target.replace(/^\.\//,'')).replace(/\/$/,'');
       if(!safeCandidate(path))continue;
@@ -436,32 +573,87 @@
     return paths;
   }
 
-  async function load(id, {question = '', deep = false, info, refresh = false, selected = [], prior, fallbackDocs = false, anonymous = false} = {}) {
-    const out = {id, desc: '', language: '', topics: [], readme: '', files: [], issues: []};
-    if (!validRepo(id)) {
+  // Isolate the report's evidence (not the transport) from conversations,
+  // selected files, code, account data and default-branch links.
+  async function loadVersion(out,target,question,fallbackDocs,ctx) {
+    const {id}=out, deadline=Date.now()+15500;
+    ctx.isolated=true;
+    out.ref=target.ref;
+    try { out.sha=target.sha || await commit(id,target.ref,ctx); }
+    catch(e) { out.issues.push(e.message);return out; }
+    const score=relevance(String(question).slice(0,1500));
+    try {
+      const doc=await readmeAt(id,out.sha,ctx,deadline);
+      out.readme=excerpt(doc.text,score,2800);
+      out.readmePath=doc.path;out.readmeSource=doc.source;
+    } catch(e) {
+      out.issues.push(e.message);
+      if (ctx.failure || [401,403,409,429].includes(e.status))return out;
+    }
+    if (!out.readme && fallbackDocs && !ctx.signal?.aborted && Date.now()<deadline) {
+      try {
+        const files=await list(id,'',out.sha,true,ctx);
+        const docs=files.filter(f=>f.type==='blob' && kind(f.path)===0).slice(0,2);
+        for(const {path} of docs) {
+          if(ctx.signal?.aborted || Date.now()>=deadline)break;
+          try {
+            const text=excerpt(await request(rawUrl(id,path,out.sha),deadline,false,false,ctx),score,1100);
+            if(text)out.files.push({path,text,kind:'doc'});
+          } catch (e) { if(ctx.failure || [401,403,409,429].includes(e.status))break; }
+        }
+      } catch { /* No document is better than evidence from a different ref. */ }
+    }
+    return out;
+  }
+
+  const empty=id=>({id,desc:'',language:'',topics:[],readme:'',files:[],issues:[]});
+  async function load(id,options={}) {
+    // The legacy `anonymous` flag means a standalone card with no history or
+    // cache. It must never override the current account's transport policy.
+    const ctx=context(options.signal,!!options.anonymous);
+    const out=await gather(id,options,ctx);
+    if (ctx.session!==currentSession()) ctx.failure=ctx.session.denied || new ReadError(409);
+    if (ctx.failure) {
+      const {status,message}=ctx.failure;
+      if (status===401 || status===409) return {...empty(id),status,issues:[message]};
+      out.status=status;
+      if (!out.issues.some(text=>text.includes(message)))out.issues.unshift(message);
+    }
+    if (ctx.signal?.aborted || (out.id && !permitted(id)))return {...empty(out.id),issues:['已取消']};
+    if (!ctx.isolated && !ctx.failure)ctx.session.results.add(out);
+    return out;
+  }
+  async function gather(id, {question = '', deep = false, info, refresh = false, selected = [], prior, fallbackDocs = false, ref, sha},ctx) {
+    const out=empty(id);
+    if (!permitted(id) || info?.private===true || (info?.visibility && info.visibility!=='public')) {
       return {...out, id: '', issues: ['仓库名无效']};
     }
+    if (ref!==undefined || sha!==undefined) {
+      let target;
+      try { target=version(ref,sha); } catch { return {...out,issues:['版本引用无效']}; }
+      if (target.ref!=='HEAD') return loadVersion(out,target,question,fallbackDocs,ctx);
+    }
+    if (ctx.isolated || prior?.ref || prior?.sha || !ctx.session.results.has(prior)) prior=null;
     const pins=[...new Set(selected.filter(selectable))].slice(0,4);
     const technical=deep && (needsCode(question)||pins.length>0);
     const flutter=id.toLowerCase()==='flutter/flutter';
-    // Standalone research cards neither inherit account material or dialogue
-    // context nor clear the reader's source cache when a card is refreshed.
-    if (anonymous) prior=null;
-    const store=anonymous?{anonymous:true,read:()=>undefined,put:()=>{}}:materials(id,refresh), {read,put,epoch}=store;
+    const store=materials(id,refresh,ctx), {read,put}=store;
     const deadline = Date.now() + (deep ? 20500 : fallbackDocs ? 15500 : 10500);
     const api = `https://api.github.com/repos/${id}`;
     const score = relevance(String(question).slice(0, 1500));
-    const get = async url => request(url, deadline);
+    const get = async url => request(url, deadline,false,false,ctx);
     let md='';
     try {
-      const result=await resolveReadme(id,store,Math.min(deadline,Date.now()+11000),refresh,info?.branch);
+      const result=await resolveReadme(id,store,Math.min(deadline,Date.now()+11000),refresh,ctx);
       md=result.text;
       if(result.path)out.readmePath=result.path;
       out.readmeSource=result.source;
     } catch(e) {
       out.issues.push(`README 未读到（${e.message}）`);
-      if (!info&&!deep&&!fallbackDocs) try { info = await request(api, deadline, true); } catch {}
+      if (ctx.failure) return out;
+      if (!info&&!deep&&!fallbackDocs) try { info = await request(api, deadline, true,false,ctx); } catch {}
     }
+    if (ctx.signal?.aborted || ctx.session!==currentSession() || !permitted(id)) return out;
     out.desc = String(info?.desc || info?.description || '').slice(0, 360);
     out.language = String(info?.lang || info?.language || '').slice(0, 40);
     if (Array.isArray(info?.topics)) out.topics = info.topics.slice(0, 10).map(t => String(t).slice(0, 40));
@@ -489,34 +681,27 @@
       hardware ||= prior.hardware;
     } else if (deep || (!out.readme&&fallbackDocs)) {
       const docsOnly=!deep;
-      const account=anonymous?null:globalThis.xgitAccount, signed=!!account?.user?.();
-      const treeKey=signed?'tree3-api':'tree3';
+      const treeKey='tree3';
       const vst=airwindows(id)&&(!out.readme||out.readmePath===vstGuide);
       let paths = vst?vstSample:read(treeKey)?.split('\n');
       let directories=[], treeError='';
       if (!paths&&!docsOnly) {
         try {
           // A full Flutter tree can exceed even the API response limit. Prefer shallow reads.
-          if(flutter && globalThis.xgitMobile?.directory && !signed) throw Error('大型仓库');
-          // Signed-in readers may use their quota for a verified public tree.
-          // Raw file downloads stay anonymous; credentials never reach prompts.
-          let data;
-          if (signed) {
-            try {data=await bounded(account.request(`/repos/${id}/git/trees/HEAD?recursive=1`),Math.min(5000,deadline-Date.now()));}
-            catch { throw Error('访问受限或超时'); }
-          } else data = await request(api + '/git/trees/HEAD?recursive=1', deadline, true);
+          if(flutter && !ctx.signed && globalThis.xgitMobile?.directory) throw Error('大型仓库');
+          const data = await request(api + '/git/trees/HEAD?recursive=1', deadline, true,false,ctx);
           paths = data.tree.filter(x => x.type === 'blob' && x.mode !== '120000' && kind(x.path) >= 0).map(x => x.path);
           const tree = paths.join('\n');
           if (tree) put(treeKey, tree.length <= 260000 ? tree : tree.slice(0, tree.lastIndexOf('\n', 260000)));
           if (data.truncated) out.issues.push('目录不完整');
         } catch (e) {treeError=e.message;}
       }
-      if((!paths?.length || technical&&!paths.some(p=>kind(p)===2)) && globalThis.xgitMobile?.directory) {
-        const sample=await sampleDirectories(id,question,refresh,deadline,flutter,hardware);
+      if(!ctx.failure && (!paths?.length || technical&&!paths.some(p=>kind(p)===2)) && (ctx.signed || globalThis.xgitMobile?.directory)) {
+        const sample=await sampleDirectories(id,question,refresh,deadline,flutter,hardware,ctx);
         paths=[...new Set([...(paths||[]),...sample.found])];directories=sample.dirs;hardware=sample.hardware;
       }
       if(!paths?.length && !directories.length) {
-        out.issues.push(`目录未读到（${treeError||'目录为空'}），尝试文件直链`);
+        out.issues.push(`目录未读到（${treeError||ctx.failure?.message||'目录为空'}）`);
       }
       hardware ||= !flutter && !!paths?.some(p=>board.test(p)||/^(hardware|firmware|原理图|固件|硬件)\//i.test(p));
       const links=localLinks(md,id,hardware,out.readmePath);
@@ -531,6 +716,7 @@
       }
       const pending=new Map();
       async function readPart(path,type) {
+        if(ctx.failure || ctx.session!==currentSession() || ctx.signal?.aborted)return null;
         let text=read(path);
         if(!text) {
           try {text=await get(rawUrl(id,path));put(path,text);} catch {return null;}
@@ -538,7 +724,7 @@
         if (text===md && !pins.includes(path)) return null;
         const part=type===2?codeExcerpt(text,question,technical?1700:1400):{text:snippet(text,type,score)};
         if(!part.text) return null;
-        const url=rawUrl(id,path)+(part.line?'#L'+part.line:'');
+        const url=(ctx.signed?`https://github.com/${id}/blob/HEAD/${encodePath(path)}`:rawUrl(id,path))+(part.line?'#L'+part.line:'');
         return {path,url,kind:['doc','manifest','code'][type],...part};
       }
       const readOne=(path,type)=>{
@@ -580,7 +766,7 @@
       out.directories=[...new Set([...out.files.filter(f=>f.path.includes('/')).map(f=>f.path.slice(0,f.path.lastIndexOf('/'))),...roots])].slice(0,16);
     }
     if(hardware)out.hardware=true;
-    if (epoch === generation) save();
+    save(ctx);
     // Include metadata, URLs and JSON escaping in the per-repository budget.
     const budget = technical || carry ? 17500 : deep ? 9000 : 4500;
     // Do not let a page full of promotional links crowd out evidence for classification.
@@ -609,5 +795,8 @@
     return out;
   }
 
-  globalThis.xgitResearch = {load, clear, file, list, selectable, needsCode, readme, readmeDocument, isReadmePath:readmePath};
+  globalThis.xgitResearch = {load, clear, file, selectable, needsCode, readme, readmeDocument, isReadmePath:readmePath,
+    configure, permitted, validPath, version, repository,
+    list:(id,path,ref,fresh,signal)=>list(id,path,ref,fresh,context(signal)),
+    commit:(id,ref,signal)=>commit(id,ref,context(signal))};
 })();

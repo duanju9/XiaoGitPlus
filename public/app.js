@@ -117,7 +117,9 @@ function persist(fromSync=false) {
 let timer;
 function toast(t) {
   const el = $("#toast");
-  (dialog.open ? dialog : document.body).append(el);
+  const local=[...document.querySelectorAll('dialog.xg2[open]')].pop();
+  (local || (dialog.open ? dialog : document.body)).append(el);
+  if(local)local.addEventListener('close',()=>{if(el.parentElement===local)document.body.append(el);},{once:true});
   el.textContent = t;
   clearTimeout(timer);
   timer = setTimeout(() => (el.textContent = ""), 3000);
@@ -126,9 +128,23 @@ const standalone = globalThis.xiaogitStandalone;
 const mobile = globalThis.xgitMobile;
 const defaultBase = "https://api.deepseek.com";
 const hasModelKey = () => mobile ? mobile.has(state.url || defaultBase) : !!key || (!state.url && ready);
-async function api(url, body) {
+async function api(url, body, signal) {
   if (mobile && url === "/translate") return mobile.translate(body.texts);
-  if (standalone) return standalone(url);
+  const account=window.xgitAccount;
+  if(!body && /^\/(?:search|images|trending)\?/.test(url)){
+    const stamp=account?.epoch?.();
+    await account?.init();
+    if(stamp!==account?.epoch?.())throw Error('GitHub 账号已变化，请重新查询');
+    // The local server has no browser login. Load its shared mapper in this
+    // page instead of handing it an authenticated search or a credential.
+    if(!standalone && account?.requiresApi?.()){
+      const {github}=await import('/github.js');
+      if(stamp!==account.epoch())throw Error('GitHub 账号已变化，请重新查询');
+      const u=new URL(url,location.href);
+      return github(u.pathname,u.searchParams,undefined,signal);
+    }
+  }
+  if (standalone) return standalone(url,signal);
   const r = await fetch(
     url,
     body
@@ -137,7 +153,7 @@ async function api(url, body) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
         }
-      : {},
+      : {signal},
   );
   const j = await r.json().catch(() => {
     throw Error("服务返回异常，请稍后重试");
@@ -250,6 +266,14 @@ $("#confirmErase").onclick = async () => {
     trials?.clear();
     appearance?.clear();
     assistant?.close();
+    feedRequest?.abort();
+    finder?.clear();
+    versions?.clear();
+    horizon?.clear();
+    compact?.clear();
+    atlas?.close();
+    atlas?.clear?.();
+    lens?.clear();
     knowledge?.clear();
     libraryDocs=[];
     await window.xgitBookshelf?.clear();
@@ -301,45 +325,165 @@ let seed = reviewProjects(await api("/data.json")),
   q = "",
   mode = 0,
   offset = 0;
+// Search state, version choices and discovery pools are distinct from a
+// repository identity. Never write pasted sharing text to the page snapshot.
+let finding=false, submittedQuery='', searchReturn=null, poolId='', feedRequest;
 const db = new Map(
   [...reviewProjects(Object.values(state.extra)), ...seed].map((x) => [x.id, x]),
 );
+const byName=new Map([...db.keys()].map(id=>[id.toLowerCase(),id]));
+function putProject(x) {
+  db.set(x.id,x);byName.set(x.id.toLowerCase(),x.id);
+}
 // Older builds saved only the ID of a bundled project. Keep it reachable even if
 // the curated set changes, but never reintroduce metadata rejected by review.
 const placeholders = new WeakSet();
 for (const id of new Set([...state.save, ...state.like, ...Object.keys(state.comments)])) {
   if (db.has(id) || state.extra[id] || !window.xgitFavorites.validRepo(id) || blockedText(id)) continue;
   const project = {id, title:id.split('/')[1], desc:'', stars:0, branch:'HEAD', topics:[], imgs:[]};
-  db.set(id, project);
+  putProject(project);
   placeholders.add(project);
 }
 function favoriteProjects() {
-  const hidden = new Set(state.hide);
-  return state.save.filter(id => db.has(id) && !hidden.has(id)).map(id => db.get(id));
+  const hidden = new Set(state.hide.map(id=>id.toLowerCase()));
+  return state.save.filter(id => db.has(id) && publicCard(db.get(id)) && !hidden.has(id.toLowerCase())).map(id => db.get(id));
 }
 // Search results provide real metadata for old ID-only favorites and Trending
 // rows. Keep object identity for open cards, local titles and loaded images.
 function acceptSearch(x) {
   const previous = db.get(x.id);
-  if (!previous) { db.set(x.id, x); return x; }
-  if (seed.includes(previous)) return previous;
+  if (!previous) { putProject(x); return x; }
+  if (previous.fetchedAt && x.fetchedAt && x.fetchedAt<previous.fetchedAt) return previous;
+  if (seed.includes(previous)) {
+    for (const field of ['branch','stars','starsUnknown','repoId','fork','archived','createdAt','pushedAt','updatedAt','fetchedAt']) {
+      if (x[field] !== undefined) previous[field]=x[field];
+    }
+    return previous;
+  }
   const wasPlaceholder = placeholders.delete(previous);
-  for (const field of ['desc','homepage','branch','lang','stars','topics']) {
+  for (const field of ['desc','homepage','branch','lang','stars','starsUnknown','topics','repoId','fork','archived','createdAt','pushedAt','updatedAt','fetchedAt']) {
     if (x[field] !== undefined) previous[field] = x[field];
   }
   if (wasPlaceholder && (state.save.includes(x.id) || state.like.includes(x.id) || state.comments[x.id])) remember(previous);
   return previous;
 }
-const favorites = window.xgitFavorites.createView({storage, getProjects:favoriteProjects, draw, esc, icon, toast, stopped:()=>stopped});
+const lens = window.xgitLens?.create({storage, stopped:()=>stopped, readOnly:!!storageIssue});
+const visibleRepo = id => window.xgitFavorites.validRepo(id) && !blockedText(id) &&
+  !state.hide.some(v=>typeof v==='string' && v.toLowerCase()===id.toLowerCase());
+const publicCard = x => x && !x.private && (!x.visibility || x.visibility==='public');
+const known = id => db.get(id) || db.get(byName.get(id.toLowerCase()));
+const allowed = id => {
+  if (!visibleRepo(id)) return false;
+  const x=known(id);
+  return !x || !!publicCard(x);
+};
+function checkPublicCard(x) {
+  return !!(publicCard(x) && allowedProject(x) && allowed(x.id) && !blockedText(x.zh));
+}
+function acceptPublicCard(x) {
+  if (!checkPublicCard(x)) return null;
+  const previous=known(x.id);
+  // A reused full name is not proof of identity for an old saved project.
+  if (previous?.repoId && x.repoId && previous.repoId!==x.repoId) return null;
+  const noStars=x.starsUnknown || x.stars==null;
+  const card={id:previous?.id || x.id, title:x.title || x.id.split('/')[1], desc:x.desc || previous?.desc || '',
+    stars:noStars ? previous?.stars ?? 0 : x.stars, starsUnknown:!!noStars && (!previous || !!previous.starsUnknown || placeholders.has(previous)),
+    topics:x.topics?.length ? x.topics : previous?.topics || [],
+    branch:x.branch && x.branch!=='HEAD' ? x.branch : previous?.branch || 'HEAD', imgs:[]};
+  for (const k of ['lang','repoId','homepage','fork','archived','createdAt','pushedAt','updatedAt','fetchedAt']) {
+    if(x[k]!==undefined) card[k]=x[k];
+  }
+  return acceptSearch(card);
+}
+function routeProject(kind,id,opt={}) {
+  if (stopped) return;
+  if (kind==='search') return search(id);
+  if (!allowed(id)) return toast('此项目暂不可用，请检查名称或屏蔽设置');
+  const x=known(id);
+  if (kind==='versions') return versions?.open(id,opt);
+  if (kind==='study') return study(id,opt);
+  if (kind==='read') {
+    if (opt.ref || opt.sha) return window.xgitReader.openRef(id,opt);
+    if (opt.href && window.xgitReader.navigate(opt.href)) return;
+    return window.xgitReader.open(id);
+  }
+  if (kind==='compare') return sending ? toast('请等本次问答结束后再对比') : openLab([id]);
+  if (kind==='trial') return trials?.open(id);
+  if (!x) return toast('尚未读取该仓库的资料');
+  if (kind==='detail') return detail(x);
+  if (kind==='save') {
+    if (has('save',x)) { toast('已在收藏中'); return true; }
+    if(!toggle('save',x))return false;
+    if(favorites.active())favorites.refresh();
+    if(dialog.open && active?.id===x.id) {
+      dialog.querySelector('[data-act="收藏"]')?.classList.add('on');
+      const edit=dialog.querySelector('[data-act=editFavorite]');if(edit)edit.hidden=false;
+    }
+    toast('已收藏 '+x.id);return true;
+  }
+}
+function visibleCards() {
+  const shown=new Set();
+  for (const el of feed.querySelectorAll('article[data-id]')) {
+    const rect=el.getBoundingClientRect();
+    if (rect.bottom>0 && rect.top<innerHeight) shown.add(el.dataset.id);
+  }
+  const cards=visibleList.filter(x=>publicCard(x) && visibleRepo(x.id));
+  return [...cards.filter(x=>shown.has(x.id)),...cards.filter(x=>!shown.has(x.id))];
+}
+const navigation={storage,toast,stopped:()=>stopped,readOnly:!!storageIssue,allowed,blocked:blockedText,
+  known,check:checkPublicCard,accept:acceptPublicCard,run:routeProject,
+  projects:()=>[...db.values()].filter(x=>publicCard(x) && visibleRepo(x.id)),
+  api:(path,{signal}={})=>api(path,undefined,signal),changed:refreshPortraits};
+const versions=window.xgitVersions?.create(navigation);
+window.xgitReader?.configure?.(navigation);
+const finder=window.xgitFinder?.create({...navigation,versions:()=>versions,footer,
+  translate:x=>x.zh || curated.get(x.desc?.trim()) || translations.get(x.desc?.trim()) || ''});
+const horizon=window.xgitHorizon?.create({...navigation,lens,personal:()=>state.personal,probe:window.xgitProbe,
+  profile() {
+    if(!state.personal)return [];
+    const ids=new Set([...state.save,...state.like]);
+    for(const e of state.recent) if(e.id && Date.now()-e.at < 30*86400000 &&
+      ((e.type==='read' && e.seconds>=10) || e.type==='source'))ids.add(e.id);
+    return [...ids].map(id=>db.get(id)).filter(x=>publicCard(x) && visibleRepo(x.id));
+  },
+  negative:()=>state.personal?state.hide.map(id=>db.get(id)).filter(publicCard):[],
+  changed(){forgetRankedFeeds();refreshPortraits();},
+});
+const atlas = lens && window.xgitAtlasView?.create({
+  ...navigation,lens,place:()=>page,saved:favoriteProjects,visible:visibleCards,
+  extend:horizon ? filters=>horizon.extend(filters) : undefined,
+  run:(kind,id,opt)=>kind==='compare' && Array.isArray(id)
+    ? (sending?toast('请等本次问答结束后再对比'):openLab(id)) : routeProject(kind,id,opt),
+});
+function refreshPortraits() {
+  if (stopped) return;
+  horizon?.invalidate();
+  if (dialog.open && active) {
+    dialog.querySelector('.xgv-full')?.replaceWith(atlas.card(active,true));
+    return; // The detail close handler redraws the underlying feed.
+  }
+  if (favorites.active()) favorites.refresh();
+  else if (list.length) draw(list);
+}
+if (atlas) window.addEventListener('storage', e=>{
+  if (stopped || (e.key!==null && e.key!==window.xgitLens.key)) return;
+  lens.reload(); refreshPortraits();
+});
+if (atlas) window.addEventListener('pageshow', e=>{
+  if (e.persisted && !stopped) { lens.reload(); refreshPortraits(); }
+});
+const favorites = window.xgitFavorites.createView({storage, getProjects:favoriteProjects, draw, esc, icon, toast, atlas, stopped:()=>stopped,
+  aliases:x=>[...(finder?.aliases(x.id)||[]),translations.get(x.desc?.trim()) || '']});
 const discovery = window.xgitDiscovery?.create({storage,toast,stopped:()=>stopped,
-  enabled:()=>state.personal,refresh:()=>feeds.delete(0)});
+  enabled:()=>state.personal,refresh:forgetRankedFeeds});
 const scoredProject=x=>({id:x.id,lang:x.lang,topics:tagsOf(x),stars:x.stars});
 const localTools={storage,toast,stopped:()=>stopped};
 const trials=window.xgitTrials?.create({...localTools,
   reader:id=>{ trials.close(); window.xgitReader.open(id); },
   report:id=>{ trials.close(); study(id); },
 });
-const reports=window.xgitReports?.create({...localTools,
+const reports=window.xgitReports?.create({...localTools,allowed,readOnly:!!storageIssue,
   trial:id=>trials.open(id),
   ready:()=>hasModelKey() && used()<state.budget,
   ai:prompt=>ai('项目研究',prompt,[
@@ -347,9 +491,9 @@ const reports=window.xgitReports?.create({...localTools,
     {role:'user',content:prompt},
   ]),
 });
-function study(id) {
-  const {title,desc,lang,topics,stars,branch,visibility,private:isPrivate}=db.get(id) || {};
-  reports?.open({id,title,desc,lang,topics,stars,branch,visibility,private:isPrivate});
+function study(id,{ref,sha}={}) {
+  const {title,desc,lang,topics,stars,branch,visibility,private:isPrivate}=known(id) || {};
+  reports?.open({id,title,desc,lang,topics,stars,branch,visibility,private:isPrivate,ref,sha});
 }
 let libraryDocs=[], libraryRequest=0;
 function libraryRecords() {
@@ -365,13 +509,13 @@ function libraryRecords() {
   for(const [kind,tool] of [['报告',reports],['试用',trials]]) {
     for(const row of tool?.list()||[])rows.push({...row,kind});
   }
-  for(const book of libraryDocs)rows.push({kind:'离线',id:book.repo,book:book.id,title:book.path,
-    text:`${book.ref} · 已读 ${Math.round(book.progress*100)}% · 仅检索书架目录，打开可阅读本机全文`,at:book.savedAt});
+  for(const book of libraryDocs)rows.push({kind:'离线',id:book.repo,book:book.id,title:book.path,ref:book.ref,sha:book.sha,
+    text:`${book.ref}${book.sha?' · '+book.sha:''} · 已读 ${Math.round(book.progress*100)}% · 仅检索书架目录，打开可阅读本机全文`,at:book.savedAt});
   return rows;
 }
 const knowledge=window.xgitKnowledge?.create({...localTools,records:libraryRecords,saveFile:window.xgitBackup?.saveFile,
   visit(row) {
-    if(row.kind==='报告')return study(row.id);
+    if(row.kind==='报告')return study(row.id,{ref:row.ref,sha:row.sha});
     if(row.kind==='试用')return trials.open(row.id);
     if(row.kind==='离线')return window.xgitBookshelf.open(row.book);
     if(row.kind==='收藏' && db.has(row.id))return detail(db.get(row.id));
@@ -387,27 +531,30 @@ async function openKnowledge(id,options={}) {
   libraryDocs=books;
   knowledge?.open(id,options);
 }
-const inbox = window.xgitInbox.create({storage, esc, toast, stopped:()=>stopped, goToInbox() {
+const inbox = window.xgitInbox.create({storage, esc, toast, allowed, stopped:()=>stopped, goToInbox() {
   finishRead();
   active = null;
   dialog.close();
   goto('收藏', 2);
 }});
 const assistant=window.xgitAssistant?.create({
-  stopped:()=>stopped,search:window.xgitKnowledge?.search,
-  allowed:id=>!blockedText(id) && !state.hide.some(v=>typeof v==='string' && v.toLowerCase()===id.toLowerCase()),
+  stopped:()=>stopped,search:window.xgitKnowledge?.search,lens,
+  allowed,aliases:id=>finder?.aliases(id)||[],localHint:text=>finder?.localHint(text),
+  extend:horizon?parts=>horizon.extend({},parts):undefined,
   snapshot(){
-    const cards=[...db.values()].map(x=>({id:x.id,title:x.title,desc:x.zh||x.desc||'',lang:x.lang,
+    const cards=[...db.values()].filter(publicCard).map(x=>({project:x,id:x.id,title:x.title,desc:x.zh||x.desc||'',lang:x.lang,translation:translations.get(x.desc?.trim()),
       topics:[...(Array.isArray(x.topics)?x.topics:[]),x.desc].filter(Boolean).join(' ')}));
     return {cards,saved:favoriteProjects().map(x=>x.id),daily:dailyPicks().map(x=>x.id),
-      trials:trials.list().map(({id,status})=>({id,status})),reports:reports.list().map(x=>x.id),
+       trials:trials.list().map(({id,status})=>({id,status})),reports:reports.list().filter(x=>!x.ref&&!x.sha).map(x=>x.id),
       notes:knowledge.list().filter(x=>!x.archived).map(x=>x.id),subs:inbox.list().map(({repo,unread})=>({repo,unread}))};
   },
   run(kind,id){
     if(stopped)return;
     switch(kind){
       case 'detail':return detail(db.get(id));
+      case 'portrait':return atlas?.portrait(db.get(id));
       case 'read':return window.xgitReader.open(id);
+      case 'versions':return versions?.open(id);
       case 'study':return study(id);
       case 'trial':case 'trials':return trials.open(id);
       case 'brief':return inbox.brief();
@@ -427,9 +574,36 @@ const assistant=window.xgitAssistant?.create({
     }
   },
 });
+const compact=window.xgitCompact?.create({...navigation,nav:goto,backSearch,
+  assistant:()=>assistant?.open(),refresh:()=>refreshBatch(),filter:()=>atlas?.openFilters(),
+  personal:()=>state.personal,saved:id=>state.save.includes(id),
+  setKind:chooseKind,newest:()=>showPool('new7'),showVersions:()=>versions?.library()});
+function navigationView() {
+  document.body.dataset.xgPage=page;
+  document.body.dataset.xgCat=String(cat);
+  const filters=atlas?.getFilters?.()||{};
+  compact?.update({page,cat,mode,busy:finding?finder.state().busy:busy,
+    kind:filters.kind?.length===1 ? filters.kind[0] : '',
+    filters:Object.values(filters).reduce((n,arr)=>n+arr.length,0),
+    discover:!!poolId,searching:page==='搜索'});
+}
+function chooseKind(kind) {
+  if (page!=='发现' || cat || poolId) goto('发现');
+  const next=atlas?.getFilters?.() || {};
+  if (kind) next.kind=[kind]; else delete next.kind;
+  atlas?.setFilters?.(next);
+  scrollTo(0,0);
+}
+window.xgitNavigationBack=()=>{
+  if(compact?.back())return true;
+  if(page==='搜索'){backSearch();return true;}
+  if(page==='发现' && (poolId || cat)){goto('发现');return true;}
+  return false;
+};
+const privateListing=()=>page==='收藏' || (finding && finder.state().localOnly);
 const owner = (x) => x.id.split("/")[0],
   name = (x) => x.id.split("/")[1],
-  avatar = (x) =>
+  avatar = (x) => privateListing() ? '' :
     `<img src="https://github.com/${encodeURIComponent(owner(x))}.png?size=64" alt="" loading="lazy" referrerpolicy="no-referrer">`;
 
 const readingModes = { both: "双语", zh: "仅中文", original: "原文" };
@@ -474,7 +648,7 @@ function syncReading() {
     b.setAttribute("aria-pressed", String(b.dataset.reading === state.reading));
   translationObserver.disconnect();
   nearby.clear();
-  if (state.reading === "original") return;
+  if (state.reading === "original" || (privateListing() && !mobile)) return;
   for (const node of document.querySelectorAll(".project-copy[data-pending]"))
     translationObserver.observe(node);
 }
@@ -554,9 +728,10 @@ stopAnswer.onclick=()=>activeAnswer?.abort();
 lab.addEventListener('close',()=>{if(!lab.open)activeAnswer?.abort();});
 const repoPattern = /^(?:https:\/\/github\.com\/)?([\w-]+\/[\w.-]+)\/?$/i;
 function parseRepo(value) {
-  const id = value.trim().match(repoPattern)?.[1].replace(/\.git$/i, "");
-  if (!id || id.length > 150 || /\/\.*$/.test(id)) return "";
-  return [...db.keys()].find(k => k.toLowerCase() === id.toLowerCase()) || id;
+  const parsed=window.xgitFinder?.parse(value);
+  const id=parsed ? (parsed.kind==='repo' ? parsed.id : '') : value.trim().match(repoPattern)?.[1].replace(/\.git$/i, '');
+  if (!id || id.length > 150 || /\/\.*$/.test(id) || !allowed(id)) return '';
+  return known(id)?.id || id;
 }
 function labActions(x) {
   const picked = picks.has(x.id.toLowerCase());
@@ -591,11 +766,18 @@ window.xgitLab=Object.freeze({pick:pickProject,sync:updatePicks,ask(repo){
 const periods = {daily:'今日',weekly:'本周',monthly:'本月'};
 let trendPeriod='daily';
 const trendCache=new Map();
+const officialReads=()=>window.xgitAccount?.requiresApi?.();
 async function trending(period,refresh=false){
+  const accountStamp=window.xgitAccount?.epoch?.();
   const cached=trendCache.get(period);
   if(!refresh&&cached&&Date.now()-cached.at<600000)return cached;
-  const data=await (mobile?.trending?mobile.trending(period):api('/trending?since='+period));
-  if(!Array.isArray(data)||!data.length)throw Error('GitHub Trending 暂时没有返回榜单');
+  // Trending is HTML only. Do not scrape it as a guest behind a signed-in UI.
+  // Use a clearly labelled, different REST ranking instead.
+  const since=new Date(Date.now()-({daily:1,weekly:7,monthly:30}[period]||1)*86400000).toISOString().slice(0,10);
+  const data=await (officialReads()?api('/search?page=1&sort=stars'+(refresh?'&fresh=1':'')+'&q='+encodeURIComponent('pushed:>='+since)):
+    mobile?.trending?mobile.trending(period):api('/trending?since='+period));
+  if(accountStamp!==window.xgitAccount?.epoch?.())throw Error('GitHub 账号已变化，请重新查询');
+  if(!Array.isArray(data)||!data.length)throw Error('GitHub 暂时没有返回榜单');
   const rows=[];
   for(const [i,row] of data.slice(0,50).entries()){
     if(!/^[a-z0-9-]{1,39}\/[a-z0-9_.-]{1,100}$/i.test(row?.id))continue;
@@ -605,7 +787,7 @@ async function trending(period,refresh=false){
       stars:Number(row.stars)||0,lang:String(row.lang||prev?.lang||''),branch:prev?.branch||'HEAD',topics:prev?.topics||[],imgs:prev?.imgs||[],
       trendRank:i+1,gain:Number.isSafeInteger(row.gain)?row.gain:null};
     if(!allowedProject(item))continue;
-    if(!prev)db.set(id,item);
+    if(!prev)putProject(item);
     rows.push(item);
   }
   if(!rows.length)throw Error('榜单暂无可显示的项目');
@@ -648,7 +830,7 @@ async function showLibrary(which,period=trendPeriod){
         seen.add(id.toLowerCase());
         const b=document.createElement('button');b.dataset.addRepo=id;slot.append(b);
       }
-      syncLibrary();status.textContent=seen.size?'点项目加入问答，最多 4 个。':which==='saved'?'还没有本机收藏。':'暂无公开项目。';
+      syncLibrary();status.textContent=seen.size?((which==='hot'&&officialReads()?'GitHub 官方 API 活跃榜，按总 Star 排序。':'')+'点项目加入问答，最多 4 个。'):which==='saved'?'还没有本机收藏。':'暂无公开项目。';
       if(more){const next=document.createElement('button');next.textContent='加载更多';next.onclick=read;status.append(next);}
     }catch(e){if(run===libraryRun){status.textContent=e.message+' ';const retry=document.createElement('button');retry.textContent='重试';retry.onclick=read;status.append(retry);}}
   }
@@ -704,7 +886,7 @@ function renderFileChoices() {
   const {deep,reuse,restore}=sourcePlan($('#labInput').value);
   const who=window.xgitAccount?.user()?.login;
   const scope=reuse?'README + 沿用本次对话的文件摘录':restore?'按恢复的对话重新读取文档和源码':deep?'目录、文档与可用源码':$('#labDepth').value==='auto'?'README 或仓库说明文档':'仅 README'+(selectedFiles.size?'，不会发送已选文件':'');
-  $('#labScope').textContent=(who?'GitHub @'+who+' · 优先官方 API':'GitHub 公开读取')+' · '+scope;
+  $('#labScope').textContent=(who?'GitHub @'+who+' · 官方 API':window.xgitAccount?.channel?.() || 'GitHub 公开读取')+' · '+scope;
   $('#labFiles').innerHTML=subjects.map((id,i)=>`<button class="pill" data-code="${i}">选源码${subjects.length>1?' · '+esc(id):''}</button>`+
     (selectedFiles.get(id)||[]).map((path,n)=>`<button class="pill" data-unpin="${i}" data-pos="${n}">${esc(path)} ×</button>`).join('')).join('');
 }
@@ -755,7 +937,16 @@ lab.onclick = e => {
 };
 $("#labReset").onclick = resetLab;
 $("#labImport").onclick = () => {
-  addRepos($("#labRepos").value.trim().split(/[\s,，;；]+/).map(parseRepo));
+  const input=$("#labRepos").value.trim();
+  const parsed=window.xgitFinder?.parse(input);
+  const parts=input.split(/[\s,，;；]+/).filter(Boolean).map(v=>window.xgitFinder?.parse(v));
+  const entries=parts.length && parts.every(x=>x?.kind==='repo') ? parts :
+    parsed?.kind==='multiple'?parsed.items:parsed?.kind==='repo'?[parsed]:null;
+  if(entries?.some(item=>item.type)) {
+    $('#labStatus').textContent='本次问答按仓库默认分支取材。若要研究指定版本，请把链接粘贴到首页搜索，选择「分支与维护版」。';
+    return;
+  }
+  addRepos(entries ? entries.map(x=>parseRepo(x.id)) : input.split(/[\s,，;；]+/).map(parseRepo));
 };
 function addRepos(ids){
   if(sending)return;
@@ -831,10 +1022,15 @@ $("#labDepth").onchange=()=>{
   if($('#labDepth').value==='normal')forgetSources();
   invalidateEvidence();
 };
-let labAccount=window.xgitAccount?.user()?.login;
 window.addEventListener('xgit-account-changed',()=>{
-  const login=window.xgitAccount?.user()?.login;
-  if(labAccount!==login){labAccount=login;if(turns.length||sending||incomplete||labSources.size)resetLab();}
+  if(turns.length||sending||incomplete||labSources.size)resetLab();
+  closeLibrary();feedRequest?.abort();feedRequest=null;
+  versions?.close();finder?.resetSession();
+  feeds.clear();trendCache.clear();followPages.clear();
+  epoch++;busy=false;loadError='';
+  if(finding || isTrending())render(true,true);
+  const label=$('#githubChannel');if(label)label.textContent=window.xgitAccount.channel();
+  if(officialReads())for(const img of document.querySelectorAll('.art img,.media img'))if(!showPicture(img.src))img.remove();
 });
 $("#labCheck").onclick=()=>runLab('check');
 $("#labRefresh").onclick=()=>runLab('refresh');
@@ -1050,6 +1246,7 @@ async function moreFollows() {
     } catch (error) {
       if (stamp !== epoch || stopped) return;
       loadError = error.message;
+      if([401,403,409,429].includes(error.status))break;
     }
   }
   busy = false;
@@ -1085,7 +1282,7 @@ async function previewAuthor(x) {
   }
 }
 const stars = (x) =>
-  placeholders.has(x) ? '—' : x.stars >= 1000 ? (x.stars / 1000).toFixed(1) + "k" : x.stars;
+  placeholders.has(x) || x.starsUnknown ? '—' : x.stars >= 1000 ? (x.stars / 1000).toFixed(1) + "k" : x.stars;
 const has = (k, x) => state[k].includes(k === "follow" ? owner(x) : x.id);
 function remember(x) {
   if (!seed.includes(x) && !placeholders.has(x)) state.extra[x.id] = x;
@@ -1104,6 +1301,7 @@ function toggle(k, x) {
     if (previous) state.extra[x.id] = previous; else delete state.extra[x.id];
     return false;
   }
+  horizon?.invalidate();
   record(has(k, x) ? k : "un" + k, x);
   return true;
 }
@@ -1389,6 +1587,7 @@ function refreshInterests() {
 const rankHints = new WeakMap();
 function rank(items) {
   if (!state.personal) return items;
+  horizon?.invalidate();
   const interests = profile();
   if (page === '发现' && !cat) {
     const positive = new Set(interests.filter(([,n]) => n > 0).map(([tag]) => tag));
@@ -1399,7 +1598,7 @@ function rank(items) {
   }
   const tune = discovery && page === '发现' && !cat;
   const ranked = sortProjects(items, {
-    adjust:tune ? x=>discovery.adjust(scoredProject(x)) : undefined,
+    adjust:tune ? x=>discovery.adjust(scoredProject(x))+(horizon?.adjust(x)||0) : undefined,
     weights: state.weights,
     interests,
     round: state.round,
@@ -1408,18 +1607,19 @@ function rank(items) {
     opens: state.recent.filter((e) => e.type === "open").map((e) => e.id),
     hide: state.hide,
   });
-  return tune ? discovery.order(ranked) : ranked;
+  return tune ? discovery.order(horizon?.order(ranked) || ranked) : ranked;
 }
 function dailyPicks() {
   // A private daily rotation from available cards, not a background fetch.
+  horizon?.invalidate();
   const now=new Date(), salt=now.getFullYear()*10000+(now.getMonth()+1)*100+now.getDate();
   const loaded=page==='发现' && !cat ? list : [];
   const pool=[...new Map([...seed,...loaded].map(x=>[x.id.toLowerCase(),x])).values()];
   const personal=state.personal;
   const ranked=sortProjects(pool,{weights:personal?state.weights:[0,20,85],interests:personal?profile():[],round:salt,
     history:personal?state.history:[],follow:personal?state.follow:[],hide:state.hide,
-    adjust:personal && discovery ? x=>discovery.adjust(scoredProject(x)) : undefined});
-  return (personal && discovery ? discovery.order(ranked) : ranked).slice(0,6);
+    adjust:personal && discovery ? x=>discovery.adjust(scoredProject(x))+(horizon?.adjust(x)||0) : undefined});
+  return (personal && discovery ? discovery.order(horizon?.order(ranked) || ranked) : ranked).slice(0,6);
 }
 function showDaily() {
   const slot=$('#dailyPicks');
@@ -1433,12 +1633,14 @@ function showDaily() {
   if(!entries.length)body.textContent='本批没有可展示的项目';
 }
 function rankingHint(item) {
-  if (page !== '发现' || cat || !state.personal) return '';
+  if (page !== '发现' || cat || !state.personal || horizon?.showHints?.()===false) return '';
   const hint = rankHints.get(item);
   if (!hint) return '';
   const matches = hint.hits.filter(t => !state.removedInterests.includes(t)).slice(0,3);
   const reasons = matches.map(tag => '#' + tag);
   if (hint.followed && has('follow', item)) reasons.push('已关注作者');
+  const fit=horizon?.hint(item);
+  if(fit)reasons.push(fit);
   return reasons.length ? `<p class="rank-hint">本批排序匹配：${esc(reasons.join('、'))}</p>` : '';
 }
 // Self-contained scorer shared by the feed and the downloadable module.
@@ -1633,20 +1835,44 @@ function tagChips(tags, close = false) {
   );
 }
 function search(value) {
-  if (page === "搜索" && q === value && list.length) {
-    scrollTo(0, 0);
-    more(true);
-    return;
+  if (stopped) return;
+  clearTimeout(timer);$('#toast').textContent='';
+  const parsed=window.xgitFinder?.parse(value);
+  if(page!=='搜索') {
+    rememberFeed();
+    searchReturn={page,cat,mode,poolId,y:scrollY,filters:atlas?.getFilters?.(),favorite:favorites.position?.(),
+      q,items:list,morePage,exploration,ask:$('#ask')?.value,result:$('#result')?.textContent};
   }
-  rememberFeed();
-  q = value;
+  // Transient input may contain tracking data, a suggested alias, or notes.
+  // Never write it into the snapshot; the finder handles the raw value once.
+  submittedQuery=value;
+  q = !parsed ? value : parsed.kind==='repo' ? parsed.href : parsed.kind==='text' ? parsed.text : '';
+  poolId='';
   page = "搜索";
   mode = 0;
   cat = 0;
   offset = 0;
-  $("#query").value = value.replace(/^topic:/, "#");
+  $("#query").value = q.replace(/^topic:/, "#");
   scrollTo(0, 0);
   render();
+}
+function backSearch() {
+  if(page!=='搜索')return;
+  const prior=searchReturn;
+  searchReturn=null;
+  if(!prior)return goto('发现');
+  ({page,cat,mode,poolId,q}=prior);
+  $('#query').value='';
+  const resume=['关注','AI 探索'].includes(page) || (page==='热榜'&&!isTrending());
+  render(resume?prior:false);
+  if (resume) {
+    morePage=prior.morePage;exploration=prior.exploration;
+    if($('#ask')){$('#ask').value=prior.ask||'';$('#result').textContent=prior.result||'';}
+    draw(prior.items);
+  }
+  if(prior.filters && Object.keys(prior.filters).length)atlas?.setFilters?.(prior.filters);
+  if(prior.favorite)favorites.restorePosition?.(prior.favorite);
+  lastY=prior.y;scrollTo(0,lastY);
 }
 function menu() {
   $(".status").innerHTML =
@@ -1660,12 +1886,14 @@ function menu() {
           `<button title="${t}" aria-label="${t}" data-nav="${t}" class="${t === page ? "active" : ""}">${icon(n)}${t}</button>`,
       )
       .join("") + "<small>小Git书　·　RED.git</small>";
+  navigationView();
   icons();
 }
 const poster = (x) =>
   `<div class="poster" style="--paint:${["#6355ed", "#0c9d97", "#ec7551", "#1762ba", "#272933", "#be5199"][x.id.length % 6]}">${icon({ 硬件: "cpu", 游戏: "gamepad-2", 效率: "file-text", 设计: "pen-tool", 趣味: "audio-lines" }[x.cat] || "code-xml")}${esc(name(x))}</div>`;
+const showPicture=url=>!officialReads() || !/^https:\/\/(?:raw\.githubusercontent\.com\/|(?:www\.)?github\.com\/[^/]+\/[^/]+\/(?:raw|blob)\/|api\.github\.com\/)/i.test(url);
 const pic = (x) =>
-  x.imgs.length
+  x.imgs.length && showPicture(x.imgs[0]) && !privateListing()
     ? poster(x) +
       `<img src="${esc(x.imgs[0])}" loading="lazy" alt="" referrerpolicy="no-referrer">`
     : poster(x);
@@ -1680,7 +1908,8 @@ document.addEventListener(
 const observer = new IntersectionObserver(
   (entries) =>
     entries.forEach(async (e) => {
-      if (!e.isIntersecting) return;
+      // Do not spend two core API calls on every missing, decorative cover.
+      if (!e.isIntersecting || !e.target.isConnected || privateListing() || officialReads()) return;
       const el = e.target,
         x = db.get(el.closest("article").dataset.id);
       observer.unobserve(el);
@@ -1747,37 +1976,44 @@ function firstPage(query) {
   if (page === "发现" && !cat && query.startsWith("topic:")) return mixedPage;
   return cursors.get(cursorKey(query)) || 1;
 }
+let visibleList=[];
 function draw(items) {
   observer.disconnect();
   impressions.disconnect();
   list = favorites.active() ? items : items.filter((x) => x && !has("hide", x));
-  $("#reading").hidden = !list.length || favorites.selecting;
+  // Keep the unfiltered pool for pagination, snapshots and deduplication.
+  visibleList = atlas && ['发现','搜索','热榜'].includes(page) && !(finding && finder.state().exact)
+    ? atlas.filter(topbar, list, ()=>draw(list)) : list;
+  navigationView();
+  $("#reading").hidden = !visibleList.length || favorites.selecting;
   if (favorites.selecting) {
     favorites.selectionList(feed, list);
     syncReading(); footer(); icons();
     return;
   }
-  const count = document.documentElement.dataset.xgLayout==='list' ? 1 : Math.max(
+  const layout=document.documentElement.dataset.xgLayout;
+  const count = page==='搜索' || layout==='list' ? 1 : compact?.columns({page,width:feed.clientWidth,layout,favorites:!!favorites.active()}) || Math.max(
     1,
     Math.min(6, Math.floor((feed.clientWidth + 25) / (favorites.active() ? 300 : 240))),
   );
   // Separate masonry grids keep the divider below even the tallest column.
   feed.replaceChildren();
-  const split = list.findIndex(x => !latestBatch.has(x.id));
+  const split = visibleList.findIndex(x => !latestBatch.has(x.id));
   if (split > 0) {
-    drawBatch(list.slice(0, split), count, 0);
+    drawBatch(visibleList.slice(0, split), count, 0);
     const divider = document.createElement("div");
     divider.className = "batch-divider";
     divider.setAttribute("role", "separator");
     divider.textContent = "上次看到这里";
     feed.append(divider);
-    drawBatch(list.slice(split), count, split);
+    drawBatch(visibleList.slice(split), count, split);
   } else {
-    drawBatch(list, count, 0);
+    drawBatch(visibleList, count, 0);
   }
   syncReading();
   footer();
   icons();
+  if(!finding && ['发现','热榜'].includes(page))atlas?.auto?.(visibleList);
 }
 function drawBatch(items, count, offset) {
   const grid = document.createElement("div");
@@ -1790,6 +2026,7 @@ function drawBatch(items, count, offset) {
   } else grid.innerHTML = '<div class="col"></div>'.repeat(count);
   feed.append(grid);
   const heights = Array(count).fill(0);
+  const fetchArt=!privateListing() && !finding && !poolId && !compact?.mobile?.();
   items.forEach((x, position) => {
     const i = offset + position;
     let col = heights.indexOf(Math.min(...heights)),
@@ -1806,10 +2043,13 @@ function drawBatch(items, count, offset) {
       art.querySelector('.repo').textContent=`#${x.trendRank}  ${name(x)}`;
       art.querySelector('h3').insertAdjacentHTML('beforebegin',`<div class="trend-gain"><b>#${esc(x.trendRank)}</b> ${periods[trendPeriod]}${x.gain==null?'热榜':' +'+Number(x.gain).toLocaleString('en-US')+' Star'} · ${esc(x.lang||'GitHub')}</div>`);
     }
+    if (atlas && publicCard(x)) container.lastChild.querySelector('.meta').before(atlas.card(x));
     if (favorites.active()) container.lastChild.insertAdjacentHTML('beforeend', favorites.card(x.id));
     container.lastChild.insertAdjacentHTML("beforeend", labActions(x));
+    if (finding) finder.decorate(container.lastChild,x);
+    compact?.decorate(container.lastChild,x);
     if (state.recording) impressions.observe(container.lastChild);
-    if (!favorites.active() && !x.imgs.length && !x.loaded && !seed.includes(x))
+    if (fetchArt && !x.imgs.length && !x.loaded && !seed.includes(x))
       observer.observe(container.lastChild.querySelector(".art"));
   });
 }
@@ -2069,12 +2309,12 @@ function tabs(arr, home = page === "发现") {
           "tab" + i,
           "",
           t,
-          (home ? cat : mode) === i ? "sel" : "",
+          (home ? cat : mode) === i && !(home && poolId) ? "sel" : "",
         ),
       )
       .join("") +
     (home
-      ? addRuleButton(true) + btn("refresh", "shuffle", "换一批", "refresh")
+      ? (horizon ? btn('newest','','新项目','xgn-newest'+(poolId?' sel':'')):'') + addRuleButton(true) + btn("refresh", "shuffle", "换一批", "refresh")
       : "") +
     "</div>"
   );
@@ -2082,9 +2322,46 @@ function tabs(arr, home = page === "发现") {
 // Keep discovery tabs in memory only. Custom rules can move when a tab is deleted.
 const feeds = new Map();
 let suggested = "";
+const combined={id:'combined',label:'合并已载入',query:''};
+function forgetRankedFeeds() {
+  for(const key of [0,'new7','new30','niche','cross','focus','combined'])feeds.delete(key);
+}
+function combinedItems() {
+  const batches=horizon.pools().map(({id})=>feeds.get(id)?.list || []);
+  const rows=horizon.unique(batches.flat().filter(checkPublicCard));
+  return horizon.poolOrder(rank(rows),'cross');
+}
+function activePool() {
+  if(page!=='发现' || cat || !poolId || !horizon)return;
+  return poolId===combined.id ? combined : horizon.pools().find(p=>p.id===poolId);
+}
+function showPool(id) {
+  if(stopped || !horizon || id!==combined.id && !horizon.pools().some(x=>x.id===id))return;
+  if(page==='发现' && poolId===id)return scrollTo(0,0);
+  rememberFeed();
+  clearTimeout(timer);$('#toast').textContent='';
+  page='发现';poolId=id;cat=mode=offset=0;searchReturn=null;
+  $('#query').value='';scrollTo(0,0);render();
+}
+function poolControls(current) {
+  const box=document.createElement('div');box.className='xgn-pools';
+  box.setAttribute('role','group');box.setAttribute('aria-label','新项目与探索');
+  for(const pool of [...horizon.pools(),combined]) {
+    const b=document.createElement('button');b.type='button';b.dataset.pool=pool.id;
+    b.textContent=pool.label;b.setAttribute('aria-pressed',String(pool.id===current.id));
+    b.onclick=e=>{e.stopPropagation();showPool(pool.id);};box.append(b);
+  }
+  topbar.append(box);
+  const activeButton=box.querySelector('[aria-pressed=true]');
+  if(activeButton)box.scrollLeft=Math.max(0,activeButton.offsetLeft-box.offsetLeft-(box.clientWidth-activeButton.offsetWidth)/2);
+  if(current===combined){
+    const note=document.createElement('small');note.className='xgn-local';
+    note.textContent='合并本次已打开的新项目频道，按仓库去重。要找更多，请先切换频道加载。';topbar.append(note);
+  }
+}
 function rememberFeed() {
   if (page !== "发现" || (busy && !list.length)) return;
-  feeds.set(board() || cat, {
+  feeds.set(poolId || board() || cat, {
     list, q, suggested, morePage, loadError, y: scrollY,
     batch: [...latestBatch], seen: [...viewed],
   });
@@ -2094,20 +2371,27 @@ async function loadTrending(refresh=false){
   if(busy||!isTrending())return;
   const stamp=epoch, period=trendPeriod, label=$('.trend-source');
   busy=true;morePage=41;loadError='';
-  label.textContent='正在读取 GitHub Trending…';footer();
+  label.textContent=officialReads()?'正在读取 GitHub 官方 API 活跃榜…':'正在读取 GitHub Trending…';footer();
   try{
     const {items,at}=await trending(period,refresh);
     if(stamp!==epoch)return;
-    label.textContent=`来源：GitHub Trending · ${new Date(at).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})} 获取 · 按原榜顺序`;
+    const when=new Date(at).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'});
+    label.textContent=officialReads()?`GitHub 官方 API · ${when} 获取 · 近 ${{daily:1,weekly:7,monthly:30}[period]} 天内有推送，按总 Star 排序（非 Trending 原榜）`:`来源：GitHub Trending · ${when} 获取 · 按原榜顺序`;
     draw(items);
-  }catch{
+  }catch(e){
     if(stamp!==epoch)return;
     const cached=trendCache.get(period);
     if(cached)draw(cached.items);
-    label.textContent=cached?`刷新失败 · 显示 ${new Date(cached.at).toLocaleString('zh-CN')} 获取的榜单`:'GitHub Trending 读取失败，请重试或切换到精选项目 Star 榜。';
+    label.textContent=(officialReads()?e.message+' ':'')+(cached?`刷新失败 · 显示 ${new Date(cached.at).toLocaleString('zh-CN')} 获取的榜单`:'榜单读取失败，请重试或切换到精选项目 Star 榜。');
   }finally{if(stamp===epoch){busy=false;footer();}}
 }
-function render(restoring = false) {
+function render(restoring = false,accountChange=false) {
+  feedRequest?.abort();feedRequest=null;
+  if(finding)finder.stop();
+  finding=false;
+  if(page!=='发现' || cat || !activePool())poolId='';
+  atlas?.reset();
+  visibleList=[];
   favorites.reset();
   $('main').classList.toggle('favorites-page', page === '收藏');
   viewed.clear();
@@ -2129,18 +2413,34 @@ function render(restoring = false) {
       ...cats,
       ...state.channels.map((r) => esc(r.name)),
     ]);
-    let saved = !restoring && feeds.get(board() || cat);
-    if (saved && !cat && saved.q !== generalQuery && !suggestTopic(saved.q)) {
+    const pool=activePool();
+    const feedKey=poolId || board() || cat;
+    let saved = !restoring && feeds.get(feedKey);
+    if (saved && !pool && !cat && saved.q !== generalQuery && !suggestTopic(saved.q)) {
       feeds.delete(0);
       saved = null;
     }
     if (saved) {
-      feeds.delete(board() || cat);
+      feeds.delete(feedKey);
       ({ q, suggested, morePage, loadError } = saved);
       for (const id of saved.batch) latestBatch.add(id);
       for (const id of saved.seen) viewed.add(id);
     }
-    if (board()) {
+    if (pool) {
+      poolControls(pool);
+      q=pool.query;suggested='';
+      if(pool===combined){
+        morePage=41;
+        draw(combinedItems());
+        if(saved){lastY=saved.y;scrollTo(0,lastY);}
+        return;
+      }
+      if(!saved) {
+        draw([]);
+        if(!restoring)more();
+        return;
+      }
+    } else if (board()) {
       topbar.innerHTML += ruleHeader(board());
     } else if (!cat) {
       if (!saved) suggested = suggestTopic(restoring?.q);
@@ -2155,7 +2455,7 @@ function render(restoring = false) {
           tagChips([suggested], true) +
           "</div>";
     }
-    if (!cat) {
+    if (!cat && !pool) {
       if(assistant)topbar.insertAdjacentHTML('beforeend',`<div class="xg2" id="assistantStart"><button data-act="assistant">${icon('compass')}<strong>开源助手</strong><span>找项目 · 做研究 · 跟进试用</span>${icon('chevron-right')}</button></div>`);
       topbar.insertAdjacentHTML('beforeend',`<details class="xg2" id="dailyPicks"><summary>今日精选 · ${state.personal?'按本机兴趣':'每日轮换'}</summary><small>从精选和本批已加载项目中选取，不另发请求。</small><div class="xg-actions"></div></details>`);
       $('#dailyPicks').ontoggle=showDaily;
@@ -2196,7 +2496,7 @@ function render(restoring = false) {
     if (!restoring) more();
   } else if (page === "热榜") {
     topbar.innerHTML += tabs([
-      "GitHub 热榜",
+      officialReads()?"API 活跃榜":"GitHub 热榜",
       "精选项目 Star 榜",
       "近 7 天新建",
       "近 30 天新建",
@@ -2205,7 +2505,10 @@ function render(restoring = false) {
     $(".tabs").insertAdjacentHTML("beforeend", addRuleButton());
     if(isTrending()){
       topbar.innerHTML+=`<div class="trend-tools row wrap">${Object.entries(periods).map(([key,title])=>`<button class="pill" data-trend="${key}" aria-pressed="${trendPeriod===key}">${title}</button>`).join('')}${btn('refresh','refresh-cw','刷新','pill push')}</div><div class="trend-source" role="status"></div>`;
-      icons();void loadTrending();return;
+      icons();
+      if(accountChange)$('.trend-source').textContent='GitHub 登录状态已改变，点「刷新」读取当前榜单。';
+      else void loadTrending();
+      return;
     }
     const current = board();
     if (current) topbar.innerHTML += ruleHeader(current);
@@ -2223,6 +2526,19 @@ function render(restoring = false) {
     const topic =
       q.startsWith("topic:") && validTag(q.slice(6)) ? q.slice(6) : "";
     const author = authorQuery(q);
+    if(finder && !topic && !author) {
+      finding=true;
+      const value=submittedQuery || q;
+      submittedQuery='';
+      const stamp=epoch;
+      topbar.replaceChildren();
+      const host=document.createElement('div');host.id='finderTools';topbar.append(host);
+      finder.start(value,{host,restoring:!!restoring,draw:items=>{
+        if(!stopped && epoch===stamp && finding)draw(items);
+      }});
+      footer();icons();return;
+    }
+    submittedQuery='';
     if (author) {
       topbar.innerHTML = `<div class="row results-head"><h2>${esc(author)} 的项目</h2>${btn("clearSearch", "x", "", "clear-search push")}</div>`;
       draw(authorProjects(author).slice(0, 3));
@@ -2273,6 +2589,7 @@ function render(restoring = false) {
     topbar.insertAdjacentHTML('beforeend','<div class="xg2 xg-work"><div class="xg-actions">'+btn('assistant','compass','助手')+btn('trialList','list-checks','试用清单')+btn('knowledge','library','知识库')+'</div></div>');
     topbar.innerHTML += tabs(['项目', '标签 ' + pins.length, inbox.label()]);
     topbar.querySelector('.tabs').insertAdjacentHTML('beforeend', '<button data-act="bookshelf" aria-label="离线书架">离线</button>');
+    if(versions)topbar.querySelector('.tabs').insertAdjacentHTML('beforeend','<button data-act="versionLibrary" aria-label="已存分支与版本">版本</button>');
     if (mode === 2) {
       topbar.insertAdjacentHTML('beforeend', '<section id="releaseBox" aria-label="项目更新"></section>');
       inbox.mount($('#releaseBox'));
@@ -2305,10 +2622,12 @@ function render(restoring = false) {
       if (state.follow.length && morePage <= 40) void moreFollows();
     }
   } else draw(state.history.map((id) => db.get(id)));
+  navigationView();
   cloud?.updateStatus();
   icons();
 }
 function footer() {
+  navigationView();
   if (favorites.active()) return favorites.footer(end);
   if (page === '收藏') { end.textContent = ''; return; }
   if ($(".ai-refresh")) $(".ai-refresh").hidden = !exploration || !list.length;
@@ -2317,8 +2636,16 @@ function footer() {
     $(".clear-search").setAttribute("aria-label", "关闭搜索");
   }
   for (const b of document.querySelectorAll("[data-act=refresh]"))
-    b.disabled = busy;
-  if(isTrending()){end.textContent=!busy&&list.length?'已显示本期榜单，点项目下方的「提问」可直接分析。':'';return;}
+    b.disabled = finding ? !!finder.state().busy : busy;
+  if (finding) {
+    const state=finder.state();
+    const filtered=!state.exact && atlas?.active && list.length && !visibleList.length;
+    end.textContent=state.busy?'':state.error?'':filtered?'筛选后没有匹配项目，请放宽条件或继续加载。':state.status || '';
+    if(!state.busy && (state.more || state.error))
+      end.insertAdjacentHTML('beforeend',btn('more','',state.error?'重试':'加载更多'));
+    return;
+  }
+  if(isTrending()){end.textContent=!busy&&visibleList.length?'已显示本期榜单，进入项目可以提问或对比。':'';return;}
 
   const aiPage = page === "AI 探索" && exploration;
   if (!aiPage && !(page === "关注" && state.follow.length) && !["发现", "搜索", "热榜"].includes(page)) {
@@ -2337,7 +2664,8 @@ function footer() {
     return;
   }
   if (morePage > 40) {
-    end.textContent = list.length
+    if(activePool()===combined){end.textContent=`已合并去重 ${list.length} 个仓库 · 当前显示 ${visibleList.length} 个`;return;}
+    end.textContent = atlas?.active ? '本页已无更多项目' : activePool() ? (list.length?'这个频道暂时没有更多候选。':'这一批没有符合日期和热度条件的公开项目。') : list.length
       ? "已浏览全部可用结果"
       : "没有找到项目，试试其他关键词";
     return;
@@ -2351,8 +2679,11 @@ function footer() {
 // Scroll appends. A manual refresh always puts the entire new batch first.
 async function more(refresh = false) {
   if (busy || dialog.open || stopped || notice.open || erase.open) return;
+  if(finding)return finder.more(refresh);
   if(isTrending())return loadTrending(refresh);
-  if (morePage > 40) {
+  const pool=activePool();
+  if(pool===combined){draw(combinedItems());if(refresh)toast('已从本次打开的频道重新合并');return;}
+  if (morePage > 40 && !(refresh && pool)) {
     if (refresh) toast("暂无更多新项目");
     return;
   }
@@ -2362,23 +2693,25 @@ async function more(refresh = false) {
   if (aiPage && !exploration) return;
   const first = morePage === 1 && !refresh;
   const author = page === "搜索" && authorQuery(q);
-  const startPage = first && !author ? firstPage(q) : morePage;
+  const startPage = pool ? (refresh?1:morePage) : first && !author ? firstPage(q) : morePage;
+  const controller=feedRequest=new AbortController();
   busy = true;
   loadError = "";
   footer();
   const trigger = $("[data-act=explore]");
   if (trigger) trigger.disabled = true;
   const already = new Set(list.map((x) => x.id.toLowerCase()));
+  const numbers = new Set(list.map(x=>x.repoId).filter(Boolean));
   let fresh = [],
     cursor = startPage,
     nextGeneral = generalPage,
     query = q;
-  const personal = page === "发现" && !cat;
+  const personal = page === "发现" && !cat && !pool;
   try {
     // Skip completely overlapping pages without spinning indefinitely on duplicates.
     for (
       let attempt = 0;
-      attempt < 4 && !fresh.length && cursor <= 40;
+      attempt < (pool || atlas?.active ? 1 : 4) && !fresh.length && cursor <= 40;
       attempt++
     ) {
       const mixed = personal && query.startsWith("topic:");
@@ -2388,20 +2721,21 @@ async function more(refresh = false) {
       const general = personal && (broad || query === generalQuery);
       const batch = general ? nextGeneral : mixed ? Math.ceil(cursor / 2) : cursor;
       const data = await api(
-        "/search?page=" +
-          batch +
-          "&q=" +
-          encodeURIComponent(broad ? "stars:>2000" : query),
+        '/search?page='+batch+(pool?'&sort='+pool.sort:'')+(refresh?'&fresh=1':'')+
+          '&q='+encodeURIComponent(broad?'stars:>2000':query),undefined,controller.signal,
       );
       if (stamp !== epoch) return;
       if (general) nextGeneral = data.length < 24 ? 1 : batch % 40 + 1;
       cursor++;
       for (const x of reviewProjects(data)) {
         if (author && owner(x).toLowerCase() !== author.toLowerCase()) continue;
+        if (pool && (!horizon.poolMatch(x,pool.id) || (pool.id==='niche' && x.starsUnknown))) continue;
         const id = x.id.toLowerCase();
-        if (already.has(id) || has("hide", x)) continue;
-        already.add(id);
-        fresh.push(acceptSearch(x));
+        if (already.has(id) || (x.repoId && numbers.has(x.repoId)) || has('hide',x)) continue;
+        const card=acceptPublicCard(x);
+        if(!card)continue;
+        fresh.push(card);already.add(id);
+        if(card.repoId)numbers.add(card.repoId);
       }
       // A previously populated page may disappear as GitHub results change.
       if (!data.length && first && batch > 1 && attempt === 0 && !mixed) {
@@ -2423,6 +2757,8 @@ async function more(refresh = false) {
       exploration.tokens += result.tokens;
       exploration.notice = result.notice;
       fresh = result.items;
+    } else if (pool) {
+      fresh=horizon.poolOrder(state.personal?rank(fresh):fresh,pool.id);
     } else if (personal) fresh = rank(fresh);
     if (nextGeneral !== generalPage) saveCursor(generalQuery, nextGeneral);
     if (personal && query !== q) {
@@ -2430,8 +2766,8 @@ async function more(refresh = false) {
       suggested = '';
       $('#suggestedTopic')?.remove();
     }
-    if (!personal || query !== generalQuery) saveCursor(query, cursor);
-    morePage = cursor;
+    if (!pool && (!personal || query !== generalQuery)) saveCursor(query, cursor);
+    if(!(pool && refresh && morePage>1))morePage = cursor;
     q = query;
     if (board() && page === "发现") fresh = boardRank(fresh, board());
     if (refresh && fresh.length) {
@@ -2449,10 +2785,10 @@ async function more(refresh = false) {
     if (aiPage) showSummary();
     if (refresh) {
       const added = fresh.length
-        ? list.filter(x => latestBatch.has(x.id)).length
+        ? visibleList.filter(x => latestBatch.has(x.id)).length
         : 0;
       if (added && !dialog.open) scrollTo(0, 0);
-      toast(added ? "已在顶部添加 " + added + " 个新项目" : "暂无新项目");
+      toast(added ? "已在顶部添加 " + added + " 个新项目" : atlas?.active ? '本批没有新匹配' : "暂无新项目");
     }
   } catch (e) {
     if (stamp === epoch) {
@@ -2460,6 +2796,7 @@ async function more(refresh = false) {
       if (aiPage) showSummary();
     }
   } finally {
+    if(feedRequest===controller)feedRequest=null;
     if (stamp === epoch) {
       busy = false;
       footer();
@@ -2469,11 +2806,13 @@ async function more(refresh = false) {
   }
 }
 function goto(p, section = 0) {
-  if (p === "发现" && page === p && !cat) {
+  if (p === "发现" && page === p && !cat && !poolId) {
     $("#query").value = "";
     return;
   }
   rememberFeed();
+  poolId='';searchReturn=null;
+  if(page==='搜索')q='';
   clearTimeout(timer);
   $('#toast').textContent = '';
   page = p;
@@ -2486,10 +2825,10 @@ function goto(p, section = 0) {
 function media(x = active) {
   $(".media").dataset.project = x.id;
   $(".media").innerHTML =
-    (x.imgs.length
+    (x.imgs.length && showPicture(x.imgs[index]) && !privateListing()
       ? `<img src="${esc(x.imgs[index])}" referrerpolicy="no-referrer">`
       : poster(x)) +
-    (x.imgs.length > 1
+    (x.imgs.length > 1 && !privateListing()
       ? btn("上一张", "chevron-left", "", "prev") +
         btn("下一张", "chevron-right", "", "next")
       : "") +
@@ -2514,7 +2853,7 @@ function detail(x, restored = false) {
   renderDetail(x);
   dialog.showModal();
   $(".scroll").scrollTop = 0;
-  if (has("follow", x)) void previewAuthor(x);
+  if (has("follow", x) && !privateListing()) void previewAuthor(x);
 }
 function renderDetail(x) {
   dialog.innerHTML = `<div class="detail"><div class="media"></div><div class="info"><div class="row">${authorButton(x)}${btn("follow", "", has("follow", x) ? "已关注" : "+ 关注", "primary push")}${btn("关闭", "x")}</div>
@@ -2522,12 +2861,19 @@ function renderDetail(x) {
  <p class="muted">★ ${placeholders.has(x) ? '—' : x.stars.toLocaleString()}　 ·　 ${esc(x.lang || "未标注语言")}</p>${rankingHint(x)}
   ${labActions(x)}<div class="row wrap"><button class="pill" data-act="ghRead">查看 GitHub</button>${btn("explain", "sparkles", "AI 解读", "pill")}<button class="pill" data-act="editFavorite" ${has('save',x) ? '' : 'hidden'}>整理收藏</button>
   <button class="pill" data-act="watch" data-watch="${esc(x.id)}">${inbox.detailLabel(x.id)}</button>
-  ${reports?btn('study','notebook-text','项目研究卡','pill'):''}${trials?btn('tryProject','list-checks','项目试用','pill'):''}${knowledge?btn('projectNotes','library','知识库','pill'):''}</div><div id="rankControls"></div>
+  ${reports?btn('study','notebook-text','项目研究卡','pill'):''}${trials?btn('tryProject','list-checks','项目试用','pill'):''}${knowledge?btn('projectNotes','library','知识库','pill'):''}</div><div id="rankControls"></div><div id="matchControls"></div>
  <div id="explanation" aria-live="polite"></div><hr><h3>本机留言</h3><small>仅自己可见，尚未接入共享评论</small><div id="notes"></div></div>
  <div class="actions"><input id="note" maxlength="500" placeholder="写留言，回车保存">${btn("发送", "send")}${btn("点赞", "heart", "", has("like", x) ? "on" : "")}${btn("收藏", "bookmark", "", has("save", x) ? "on" : "")}${btn("分享", "share-2")}</div></div></div>`;
   syncReading();
   notes(x);
+  if (atlas && publicCard(x)) $('#detailTags').before(atlas.card(x,true));
+  if (versions && publicCard(x) && allowed(x.id)) {
+    const preferred=versions.preferred(x.id);
+    const label=preferred && allowed(preferred.id) ? `本机首选 · ${preferred.id} @ ${preferred.ref}${preferred.sha?' · 锁定 '+preferred.sha.slice(0,9):''}` : '看看其他人维护的版本';
+    $('#detailTags').insertAdjacentHTML('beforebegin',`<button class="xgn-versions" data-act="versions">${icon('git-fork')}<strong>分支与维护版</strong><span>${esc(label)}</span>${icon('chevron-right')}</button>`);
+  }
   discovery?.controls($('#rankControls'),scoredProject(x));
+  if(state.personal)horizon?.controls?.($('#matchControls'),x);
   media(x);
 }
 function notes(x = active) {
@@ -2540,7 +2886,7 @@ function syncLink(){
 }
 function settings() {
   if(cloud)topbar.innerHTML+=syncLink();
-  topbar.innerHTML += `<div class="prefs"><h3>GitHub 账号</h3><div class="row wrap">${btn('ghAccount','user-round','连接或管理账号','pill')}${btn('ghHome','star','查看 Star 和动态','pill')}</div><small>只操作公开项目。发布和编辑前会显示预览，GitHub 凭据不用于 AI 请求。</small></div>`;
+  topbar.innerHTML += `<div class="prefs"><h3>GitHub 账号</h3><small id="githubChannel">${esc(window.xgitAccount?.channel?.()||'GitHub 公开访问 · 未登录')}</small><div class="row wrap">${btn('ghAccount','user-round','连接或管理账号','pill')}${btn('ghHome','star','查看 Star 和动态','pill')}</div><small>登录后仓库读取使用账号额度，失败不会改用未登录请求。只操作公开项目。发布和编辑前会显示预览，GitHub 凭据不用于 AI 请求。</small></div>`;
   topbar.innerHTML += `<div class="panel"><div class="prefs"><h3>隐私与数据</h3>
  <label><input id="personal" type="checkbox" ${state.personal ? "checked" : ""}>个性化推荐</label>
  <small>关闭后，发现页按通用顺序展示，不再按兴趣检索或向模型附加个人偏好。</small>
@@ -2601,6 +2947,8 @@ function settings() {
     current:()=>committedProfile, lock:()=>cloud?.lock(), reload:reloadClean,
     clearCache() {
       translations.clear(); trendCache.clear(); feeds.clear();
+      atlas?.clear?.();
+      lens?.forget();
       window.xgitResearch?.clear();
       storage.removeItem('xgitTranslations');
       storage.removeItem('xgitPage');
@@ -2608,6 +2956,11 @@ function settings() {
   };
   window.xgitBackup?.mount(tools,backupContext);
   window.xgitTransfer?.mount(tools,backupContext);
+  atlas?.settings(tools);
+  finder?.settings(tools);
+  versions?.settings(tools);
+  const matchSettings=document.createElement('div');tools.append(matchSettings);
+  horizon?.settings(matchSettings);
   const tuning=document.createElement('div');tools.append(tuning);
   discovery?.settings(tuning);
   $("#key").value = key;
@@ -2627,8 +2980,10 @@ function settings() {
     $("[data-act=analyze]").disabled = $("#autoAI").disabled;
   }
   $("#personal").onchange = $("#recording").onchange = () => {
-    if (state.personal !== $("#personal").checked) feeds.delete(0);
+    if (state.personal !== $("#personal").checked) forgetRankedFeeds();
     const saved = syncPrivacy($("#personal").checked, $("#recording").checked);
+    horizon?.invalidate();
+    matchSettings.replaceChildren();horizon?.settings(matchSettings);
     updateControls();
     discovery?.settings(tuning);
     toast(saved ? "隐私设置已保存" : "仅本次生效，未能保存隐私设置，请检查本机存储");
@@ -2849,6 +3204,9 @@ document.onclick = async (e) => {
     if (a === 'bookshelf') return window.xgitBookshelf.open();
     if (a === 'watch' && x) return inbox.watch(x.id);
     if (a === 'study' && x) return study(x.id);
+    if (a === 'versions' && x) return routeProject('versions',x.id);
+    if (a === 'versionLibrary') return versions?.library();
+    if (a === 'newest') return showPool('new7');
     if (a === 'tryProject' && x) return trials?.open(x.id);
     if (a === 'trialList') return trials?.open();
     if (a === 'assistant') return assistant?.open();
@@ -2898,7 +3256,7 @@ document.onclick = async (e) => {
       return;
     }
     // Closing a search is navigation, not a signal to persist the search term.
-    if (a === 'clearSearch') return goto('发现');
+    if (a === 'clearSearch') return backSearch();
     if (a === "dismiss") {
       const t = b.dataset.topic;
       if (validTag(t)) {
@@ -2978,8 +3336,9 @@ document.onclick = async (e) => {
     if (a === "home") goto("发现");
     if (a.startsWith("tab")) {
       if (page === "发现") {
-        if (cat === +a.slice(3)) return;
+        if (!poolId && cat === +a.slice(3)) return;
         rememberFeed();
+        poolId='';
         scrollTo(0, 0);
         cat = +a.slice(3);
         offset = 0;
@@ -2994,15 +3353,7 @@ document.onclick = async (e) => {
       render();
     }
     if (a === "more") more();
-    if (a === "refresh") {
-      if (busy) return;
-      if (state.recording && page === "发现" && !cat) {
-        state.round++;
-        persist();
-      }
-      scrollTo(0, 0);
-      more(true);
-    }
+    if (a === "refresh") return refreshBatch();
     if (a === "不感兴趣") {
       if (!toggle("hide", x)) return;
       if (favorites.active()) favorites.refresh(); else draw(list);
@@ -3024,7 +3375,7 @@ document.onclick = async (e) => {
         void previewAuthor(x);
       } else b.classList.toggle("on", has(k, x));
       if (!dialog.open)
-        draw(page === "我的" && !mode ? list.filter((y) => has(k, y)) : list);
+        draw(page === "我的" && !mode && k==='like' ? list.filter((y) => has(k, y)) : list);
       toast((has(k, x) ? "已" : "已取消") + (k === "follow" ? "关注" : a));
     }
     if (a === "分享") {
@@ -3152,13 +3503,23 @@ dialog.onclose = () => {
     ),
   );
 };
+function refreshBatch() {
+  if (busy || stopped || (finding && finder.state().busy)) return;
+  if (state.recording && page === '发现' && !cat) {
+    state.round++;
+    persist();
+  }
+  scrollTo(0,0);
+  return more(true);
+}
 $("#search").onsubmit = (e) => {
   e.preventDefault();
   const term = $("#query").value.trim();
-  if (!term) return goto("发现");
+  if (!term) return page==='搜索'?backSearch():goto('发现');
   const tag = term.startsWith("#") ? term.slice(1).toLowerCase() : "";
   if (validTag(tag)) record("tag", null, tag);
-  search(tag ? "topic:" + tag : term);
+  $('#query').blur();
+  search(validTag(tag) ? "topic:" + tag : term);
 };
 document.onkeydown = (e) => {
   if (e.target.closest?.('.xg2') || $('dialog.xg2[open]')) return;
@@ -3173,6 +3534,7 @@ document.onkeydown = (e) => {
   if (!dialog.open) {
     if (e.key === "/") {
       e.preventDefault();
+      compact?.focusSearch();
       $("#query").focus();
     }
     if (e.key === "Enter" && e.target.matches("article"))
@@ -3183,14 +3545,17 @@ document.onkeydown = (e) => {
     e.preventDefault();
     if (["ArrowLeft", "ArrowRight"].includes(e.key))
       $(e.key === "ArrowLeft" ? ".prev" : ".next")?.click();
-    else detail(list[list.indexOf(active) + (e.key === "ArrowUp" ? -1 : 1)]);
+    else if (visibleList.includes(active)) detail(visibleList[visibleList.indexOf(active) + (e.key === "ArrowUp" ? -1 : 1)]);
   }
 };
 let lastY = scrollY;
 function nearEnd() {
   if (
     !busy &&
+    !finding &&
     !loadError &&
+    !atlas?.active &&
+    !$('dialog.xg2[open]') &&
     !dialog.open &&
     morePage <= 40 &&
     end.querySelector("[data-act=more]") &&
@@ -3225,12 +3590,16 @@ history.scrollRestoration = "manual";
 function snapshot() {
   persist();
   if (stopped || storageIssue || !state.recording || !state.restore) return;
+  if(poolId===combined.id || finding && (!q || finder.state().kind==='invalid' || (finder.state().localOnly && !finder.state().exact))) {
+    storage.removeItem('xgitPage');return;
+  }
   const saved = {
     page,
+    poolId,
     trendPeriod,
     cat,
     mode,
-    q,
+    q:page==='搜索' || page==='发现' || page==='热榜' || page==='AI 探索' ? q : '',
     offset,
     morePage,
     exploration,
@@ -3253,8 +3622,17 @@ function snapshot() {
   }
 }
 window.addEventListener("pagehide", () => {
+  atlas?.close();
+  versions?.close();
+  horizon?.close();
+  lens?.forget();
   finishRead();
   snapshot();
+  feedRequest?.abort();
+  if(finding)finder.stop();
+});
+window.addEventListener('pageshow',e=>{
+  if(e.persisted && finding && !stopped)render(true);
 });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
@@ -3274,8 +3652,14 @@ function start() {
       if(Object.hasOwn(periods,last.trendPeriod))trendPeriod=last.trendPeriod;
       if(isTrending()){render();return;}
     }
-    if (page === "搜索") $("#query").value = q.replace(/^topic:/, "#");
-    if (page === '发现' && !cat && q !== generalQuery && !suggestTopic(q)) {
+    if (page === '搜索') {
+      const input=window.xgitFinder?.parse(q);
+      if(input && !['text','repo'].includes(input.kind))return goto('发现');
+      if(input?.kind==='repo')q=input.href;
+      $('#query').value=q.replace(/^topic:/, '#');
+    }
+    if(page==='发现' && !cat && last.poolId && horizon?.pools().some(p=>p.id===last.poolId)) poolId=last.poolId;
+    if (page === '发现' && !poolId && !cat && q !== generalQuery && !suggestTopic(q)) {
       // A prior interest may have been removed or personalization disabled.
       // Never replay that query or restore the label from an unrelated topic.
       render();
@@ -3285,11 +3669,11 @@ function start() {
     exploration = last.exploration || null;
     morePage = last.morePage;
     if (page === "AI 探索" && exploration) q = last.q;
-    if (last.items.length && page !== '收藏') {
+    if (last.items.length && page !== '收藏' && !(finding && finder.state().exact)) {
       const restored = reviewProjects(
         last.items.map((x) => typeof x === "string" ? db.get(x) : x),
       );
-      for (const x of restored) db.set(x.id, x);
+      for (const x of restored) putProject(x);
       for (const id of last.latestBatch || []) latestBatch.add(id);
       if (page === "关注" && !last.mixedFollows) appendFollows(restored.length);
       else draw(page === "关注" ? restored.filter(x => has("follow", x)) : restored);
@@ -3302,7 +3686,7 @@ function start() {
     footer();
     icons();
     if (
-      !last.items.length &&
+      !last.items.length && !finding &&
       (page === "搜索" || (page === "热榜" && mode>1) || (page === "发现" && cat))
     )
       more();
@@ -3315,7 +3699,7 @@ function start() {
     scrollTo(0, last.y);
     // An explicit browser reload at the top asks for new cards. A normal
     // reopen, reading position or open detail still restores exactly.
-    if (["发现", "搜索"].includes(page) && !last.detail && !last.y && list.length &&
+    if (!finding && ["发现", "搜索"].includes(page) && !last.detail && !last.y && list.length &&
         performance.getEntriesByType("navigation")[0]?.type === "reload")
       more(true);
     if (last.detail && list.some((x) => x.id === last.detail)) {
@@ -3338,7 +3722,7 @@ const steps = [
   ['aside [data-nav="发现"]', "发现", "在这里按分类浏览项目。切回来可以接着看，想看新项目就点「换一批」。"],
   ['.tabs [data-act="boardNew"]', "自定义标签", "点 ＋ 创建首页标签。可以自己设置关键词、语言和最低 Star 数，也可以让 AI 根据描述生成规则。"],
   ['.tabs [data-act="refresh"]', "换一批", "点这里把新项目加到顶部。往下翻到「上次看到这里」，就能接着看之前的项目。"],
-  ["#search", "搜索", "输入项目名或关键词，也可以搜 #robotics 这样的标签。按 / 快速定位到搜索框。"],
+  ["#search", "搜索", "粘贴 GitHub 链接可定位仓库和指定分支。搜中文名时，先看作者和完整仓库名，确认后记住别名。也可搜 #robotics 标签。"],
   ['aside [data-nav="热榜"]', "热榜", "按日、周、月浏览 GitHub Trending，直接提问或对比。也可切换到精选 Star 榜、新建榜，或用 ＋ 定制榜单。"],
   ['aside [data-nav="AI 探索"]', "AI 探索", "在设置里配置模型后，试着说“找一款能离线用的笔记工具”，让 AI 帮你筛选项目。"],
   ['aside [data-nav="收藏"]', "收藏", "在项目详情里点书签，项目和标签就能在这里找到。"],
@@ -3366,7 +3750,8 @@ function showGuide() {
   }
   function position() {
     if (!guide.open) return;
-    const target = $(steps[step][0]);
+    const target = compact?.guideTarget?.(steps[step][0]) || $(steps[step][0]);
+    if(!target)return;
     if (target.closest(".tabs")) {
       const bounds = target.getBoundingClientRect();
       if (bounds.top < 84 || bounds.bottom > innerHeight - 8)
@@ -3409,7 +3794,12 @@ function showGuide() {
     } else if (!example) closeExample();
     $("#guideStep").textContent = `小Git书 · ${step + 1} / ${steps.length}`;
     $("#guideTitle").textContent = title;
-    $("#guideText").textContent = description;
+    const compactText={1:'从左上角菜单管理频道。按需求设置关键词、语言和最低 Star 数。',
+      2:'在发现页顶部下拉或从菜单点「换一批」。新项目加到顶部，旧内容和阅读分界保留。',
+      5:'底部助手可在本机按需求找项目，确认后再联网扩搜。要用模型，可从菜单打开 AI 探索。',
+      6:'在收藏中按分组整理项目，还能查看更新、固定分支和离线资料。',
+      10:'从左上角菜单进入设置，管理别名、公开资料补全、隐私和推荐偏好。'};
+    $("#guideText").textContent = compact?.guideTarget?.(selector) && compactText[step] || description;
     $("#previous").disabled = step === 0;
     $("#advance").textContent = step === steps.length - 1 ? "完成" : "下一步";
     card.querySelector(".notice-body").scrollTop = 0;
@@ -3462,8 +3852,8 @@ await window.xgitAccount?.init();
 if(mobile&&window.xgitSyncInit){
   cloud=window.xgitSyncInit({state,db,boardRules,save:()=>persist(true),
     apply(change,oldWeights){
-      for(const x of reviewProjects(Object.values(change.extra)))if(!db.has(x.id))db.set(x.id,x);
-      feeds.clear();syncReading();
+      for(const x of reviewProjects(Object.values(change.extra)))if(!db.has(x.id))putProject(x);
+      feeds.clear();horizon?.invalidate();syncReading();
       if(window.xgitReader?.isOpen())window.xgitImmersive?.change(state.reading);
       if(page==='设置')state.weights.forEach((weight,i)=>{
         const input=$('#w'+i);if(input&&+input.value===oldWeights[i]){input.value=weight;input.nextElementSibling.value=weight+'%';}

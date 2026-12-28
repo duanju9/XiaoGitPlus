@@ -13,7 +13,7 @@ await fixture(async({p,click,nav,calls})=>{
   const action=key=>click(`#xgit-assistant [data-assist=${key}]`);
   const find=async q=>{await input.fill(q);await action('find');};
   const open=()=>click('[data-act=assistant]');
-  await p.waitForSelector('#assistantStart [data-act=assistant]');
+  await p.waitForSelector('[data-xgc=assistant]');
   const count=calls.length;await open();
   assert.match(await root.innerText(),/未读 1/);assert.match(await root.innerText(),/试用中 · test\/core/);
   assert.doesNotMatch(await root.innerText(),/private-|not-in-dashboard|test\/muted/);

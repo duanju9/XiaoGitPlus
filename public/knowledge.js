@@ -112,8 +112,13 @@
 
   const clock = new Intl.DateTimeFormat('zh-CN', {dateStyle: 'medium', timeStyle: 'short', hour12: false});
   const date = item => item.at ? clock.format(item.at) : '';
+  function revision(item) {
+    if (!['报告','离线'].includes(item.kind) || typeof item.ref!=='string' || !item.ref || item.ref==='HEAD') return '';
+    const sha=item.sha || item.tip;
+    return [item.ref,sha!==item.ref && sha].filter(Boolean).join(' · ');
+  }
   function metadata(item) {
-    return [item.kind || '笔记', item.id, item.kind ? item.status : item.archived ? '已归档' : '', date(item)]
+    return [item.kind || '笔记', item.id, revision(item), item.kind ? item.status : item.archived ? '已归档' : '', date(item)]
       .filter(Boolean).join(' · ');
   }
   function taxonomy(item) {
@@ -380,7 +385,7 @@
       if (item.id) actions.append(button('只看此仓库', () => { filters = fresh(item.id); home(); }));
       body.append(el('strong', '', item.title || item.id), hint(metadata(item)), hint(taxonomy(item)), actions, warn);
       if (item.kind) {
-        if (base) actions.append(button('记笔记', () => editor(base, null, item.id)));
+        if (base) actions.append(button('记笔记', () => editor(base, null, item.id, null, revision(item))));
         if (visit) actions.append(button('打开来源（可能联网）', async () => {
           close();
           try { await visit(item); }
@@ -405,13 +410,17 @@
       body.append(text);
     }
 
-    function editor(base, note, id = filters.repo, draft) {
+    function editor(base, note, id = filters.repo, draft, source = '') {
       const body = frame(note ? '编辑笔记' : '新建笔记', home), warn = notice();
       const title = input('标题', note?.title ?? draft?.title ?? '', 100, '给这篇笔记起个名字');
       const repo = input('关联仓库', note?.id ?? id, 140, 'owner/repo，可留空');
       const category = input('分类', note?.category ?? (filters.category === '*' ? '' : filters.category), 131, '例如：开发/前端/框架');
       const tags = input('标签', note?.tags.join('，') ?? (draft ? '问答' : filters.tag), 320, '空格或逗号分隔，最多 12 个');
       const text = input('正文', note?.text ?? draft?.text ?? '', 20000, '写下发现、步骤或下一次想尝试的内容…', true);
+      // Keep the existing portable note schema: a new, independent UID and a
+      // visible source line, never a shared per-project note or hidden URL.
+      const origin=source ? `版本来源：${id} · ${source}\n` : '';
+      if (origin) { repo.readOnly=true;text.maxLength=20000-origin.length; }
       const fields = [title, repo, category, tags, text], question = el('div');
       const values = () => JSON.stringify(fields.map(n => n.value));
       const initial = values();
@@ -446,7 +455,8 @@
             const name = t.replace(/^#+/, '');
             if (name && !unique.has(fold(name))) unique.set(fold(name), name);
           }
-          const draft = {uid: note?.uid || makeUid(), id: repo.value.trim(), title: clean(title.value), text: text.value,
+          if (!text.value.trim()) throw new Notice('请输入笔记正文');
+          const draft = {uid: note?.uid || makeUid(), id: repo.value.trim(), title: clean(title.value), text: origin + text.value,
             category: category.value.normalize('NFKC').split('/').map(clean).join('/'), tags: [...unique.values()],
             archived: note?.archived || false, at: Date.now()};
           validate(draft);
@@ -457,6 +467,7 @@
         } catch (e) { warn.textContent = e instanceof Notice ? e.message : '无法保存笔记，请稍后重试。'; }
       }
       body.append(hint(privacy));
+      if (origin) body.append(hint('保存时会在正文首行标明'+origin));
       if(draft) body.append(notice('这是可编辑的问答草稿。保存后为本机明文笔记，独立于聊天记录，删除聊天不会删除笔记。先核对并删除敏感内容。'));
       for (const field of fields) {
         field.oninput = cancel;

@@ -70,6 +70,143 @@ function pageQuery(q,state=false) {
   requireThat(!q.includes('state=') || state,403);
 }
 
+// publicGet is a separate, read-only capability. Check the original spelling
+// before URL parsing can erase traversal, empty segments or duplicate queries.
+function repoTarget(path) {
+  const repo=path.startsWith('/repos/') && path.slice(7);
+  if(matches(REPO,repo))return {repo};
+  const id=Number(path.match(/^\/repositories\/([1-9]\d{0,15})$/)?.[1]);
+  if(positive(id))return {id};
+}
+function decoded(s) {
+  let value;
+  try {value=decodeURIComponent(s);} catch {throw new Failure(400);}
+  requireThat(encodeURIComponent(value)===s && !/[\p{Cc}\p{Cf}\p{Cs}]/u.test(value));
+  return value;
+}
+function checkPath(s,ref=false,branch=false) {
+  // Only /branches/{branch} encodes an entire slash-containing ref as one component.
+  const parts=branch?decoded(s).split('/'):s.split('/').map(decoded);
+  requireThat(parts.every(v=>v && v.length<=255 && v!=='.' && v!=='..' && !/[\\/?#%]/.test(v)),403);
+  if(ref){
+    const name=parts.join('/');
+    requireThat(name.length<=255 && name!=='@' && !/[\s~^:*\[]|\.\.|@\{/.test(name) &&
+      parts.every(v=>!/^\.|\.$|\.lock$/i.test(v)),403);
+  }
+}
+function publicRoute(p) {
+  only(p,['as','path','raw']);
+  const {path,raw}=p;
+  requireThat(typeof raw==='boolean' && typeof path==='string' && path.length<=8192 && !/[^\x21-\x7e]|[\\#]/.test(path));
+  const target=repoTarget(path);
+  if(!raw && target)return {kind:'meta',...target};
+  const search=path.match(/^\/search\/repositories\?per_page=24&page=(?:[1-9]|[1-3]\d|40)(?:&sort=(?:stars|updated))?&q=(.+)$/);
+  if(!raw && search){
+    const q=decoded(search[1]),suffix=' archived:false is:public';
+    requireThat(q.endsWith(suffix) && q.slice(0,-suffix.length).trim() && q.length<=240+suffix.length,403);
+    return {kind:'search'};
+  }
+  const main=path.match(/^\/repos\/([^/]+\/[^/?]+)(\/.*)$/);
+  requireThat(matches(REPO,main?.[1]),403);
+  const [,repo,sub]=main;
+  const contents=sub.match(/^\/contents(?:\/([^?]*))?\?ref=(?:HEAD|[a-fA-F0-9]{40})$/);
+  if(contents){
+    if(contents[1])checkPath(contents[1]);else requireThat(!raw,403);
+    return {kind:'contents',repo};
+  }
+  requireThat(!raw,403);
+  if(/^\/branches\?per_page=30&page=[1-9]\d{0,5}$/.test(sub))return {kind:'branches',repo};
+  if(/^\/forks\?sort=newest&per_page=30&page=[1-9]\d{0,5}$/.test(sub))return {kind:'forks',repo};
+  const ref=sub.match(/^\/(branches|git\/matching-refs\/(?:heads|tags)|git\/ref\/heads)\/(.+)$/);
+  if(ref){
+    const branch=ref[1]==='branches';
+    checkPath(ref[2],true,branch);
+    return {kind:branch?'branch':ref[1].startsWith('git/matching-')?'refs':'ref',repo};
+  }
+  if(/^\/git\/tags\/[a-fA-F0-9]{40}$/.test(sub))return {kind:'ref',repo};
+  if(/^\/commits\/[a-fA-F0-9]{7,40}$/.test(sub))return {kind:'commit',repo};
+  if(/^\/compare\/[a-fA-F0-9]{40}\.\.\.[a-fA-F0-9]{40}$/.test(sub))return {kind:'compare',repo};
+  if(/^\/readme(?:\?ref=[a-fA-F0-9]{40})?$/.test(sub))return {kind:'readme',repo};
+  if(sub==='/git/trees/HEAD?recursive=1')return {kind:'tree',repo};
+  if(sub==='/releases?per_page=30')return {kind:'releases',repo};
+  const id=Number(sub.match(/^\/releases\/([1-9]\d{0,15})$/)?.[1]);
+  if(positive(id))return {kind:'release',repo,id};
+  throw new Failure(403);
+}
+
+// Authenticated JSON can include account permissions, temporary clone tokens,
+// signed download links and hidden relatives. Return only the public reader fields.
+const visible=v=>record(v) && (v.private===undefined || v.private===false) && (v.visibility===undefined || v.visibility==='public');
+function visibleRepo(r) {
+  if(!visible(r) || !publicRepo(r))return false;
+  const [owner,name]=r.full_name.split('/');
+  return (!r.owner || same(r.owner.login,owner)) && (!r.name || same(r.name,name));
+}
+function repoView(r,relatives=false) {
+  const out={...metadata(r),...pick(r,['id','name','archived','disabled','fork','created_at','pushed_at','updated_at','homepage'])};
+  if(r.owner)out.owner=pick(r.owner,['login']);
+  if(r.license)out.license=pick(r.license,['spdx_id']);
+  if(Array.isArray(r.topics))out.topics=r.topics.filter(t=>typeof t==='string');
+  if(relatives)for(const key of ['parent','source'])if(visibleRepo(r[key]))out[key]=repoView(r[key]);
+  return out;
+}
+function releaseView(r) {
+  const out=pick(r,['id','draft','prerelease','tag_name','name','body','published_at']);
+  if(Array.isArray(r.assets))out.assets=r.assets.filter(visible).map(a=>pick(a,['name','state','browser_download_url']));
+  return out;
+}
+function commitView(r) {
+  const out=pick(r,['sha']),c=r?.commit;
+  if(c)out.commit={...pick(c,['message']),tree:pick(c.tree,['sha']),author:pick(c.author,['name']),committer:pick(c.committer,['date'])};
+  return out;
+}
+function publicData({kind,repo,id},data) {
+  const rows=v=>{requireThat(Array.isArray(v),502);return v;};
+  const branch=v=>({...pick(v,['name']),commit:commitView(v.commit)});
+  const ref=v=>({...pick(v,['ref','sha']),object:pick(v.object,['type','sha'])});
+  const file=v=>pick(v,['type','name','path','encoding','content','size','sha']);
+  const published=v=>visible(v) && v.draft===false;
+  if(Array.isArray(data))requireThat(['forks','releases','branches','refs','contents'].includes(kind),502);
+  else {requireThat(record(data),502);requireThat(visible(data),404);}
+  switch(kind){
+    case 'meta':
+      requireThat(visibleRepo(data) && (id?data.id===id:same(data.full_name,repo)),404);
+      return repoView(data,true);
+    case 'search':return {items:rows(data.items).filter(visibleRepo).map(r=>repoView(r))};
+    case 'forks':return rows(data).filter(visibleRepo).map(r=>repoView(r,true));
+    case 'releases':return rows(data).filter(published).map(releaseView);
+    case 'release':requireThat(published(data)&&data.id===id,404);return releaseView(data);
+    case 'branches':return rows(data).filter(visible).map(branch);
+    case 'refs':return rows(data).filter(visible).map(ref);
+    case 'contents':if(Array.isArray(data))return data.filter(visible).map(file);return file(data);
+    case 'readme':return file(data);
+    case 'ref':return ref(data);
+    case 'branch':return branch(data);
+    case 'commit':return commitView(data);
+    case 'compare':{
+      const out=pick(data,['ahead_by','behind_by','status','truncated','files_truncated']);
+      out.base_commit=commitView(data.base_commit);out.merge_base_commit=commitView(data.merge_base_commit);
+      if(Array.isArray(data.commits))out.commits=data.commits.filter(visible).map(commitView);
+      if(Array.isArray(data.files))out.files=data.files.filter(visible).map(f=>pick(f,['filename','previous_filename','status','truncated','patch','additions','deletions']));
+      return out;
+    }
+    case 'tree':return {...pick(data,['truncated']),tree:rows(data.tree).filter(visible).map(f=>pick(f,['type','mode','path','size','sha']))};
+    default:throw new Failure(403);
+  }
+}
+function publicHeaders(headers) {
+  const info={};
+  for(const [key,header] of [['remaining','x-ratelimit-remaining'],['reset','x-ratelimit-reset'],['retryAfter','retry-after']]){
+    const value=headers.get(header);
+    if(matches(/^\d{1,10}$/,value))info[key]=Number(value);
+    else if(key==='retryAfter' && matches(/^[A-Za-z]{3}, [\w :]+ GMT$/,value) && Number.isFinite(Date.parse(value)))
+      info.retryAfter=Math.max(0,Math.ceil((Date.parse(value)-Date.now())/1000));
+  }
+  const link=headers.get('link');
+  if(link)info.more=/;\s*rel="?next\b/i.test(link);
+  return info;
+}
+
 function canonical64(s,length) {
   const buf=Buffer.from(s,'base64');
   return (length?buf.length===length:buf.length>=16) && buf.toString('base64')===s;
@@ -99,21 +236,27 @@ function checked(g,uid,id,device) {
 }
 const digest = s => createHash('sha256').update(s).digest('hex');
 
-async function readJson(res) {
-  requireThat(Number(res.headers.get('content-length'))<=MAX_RESPONSE,413);
+async function readBytes(res,limit) {
+  requireThat(Number(res.headers.get('content-length'))<=limit,413);
   const chunks=[];let size=0;
   for await (const chunk of res.body) {
     const data=Buffer.from(chunk);size+=data.length;
-    requireThat(size<=MAX_RESPONSE,413);chunks.push(data);
+    requireThat(size<=limit,413);chunks.push(data);
   }
-  return JSON.parse(Buffer.concat(chunks,size).toString('utf8'));
+  return Buffer.concat(chunks,size);
+}
+async function readJson(res) {
+  return JSON.parse((await readBytes(res,MAX_RESPONSE)).toString('utf8'));
 }
 
 function createGitHub({fetch=globalThis.fetch,activate=async()=>({})}={}) {
   let generation=0,token='',login='',accountId=null,device=null,index=null,syncBusy=false;
   const requests=new Set();
+  const proofs=new Map(),pauses=new Map();
+  let unauthorized=false;
   function reset() {
     generation++;device=null;index=null;
+    proofs.clear();pauses.clear();unauthorized=false;
     for (const ctrl of requests) ctrl.abort();
     requests.clear();
   }
@@ -150,6 +293,82 @@ function createGitHub({fetch=globalThis.fetch,activate=async()=>({})}={}) {
     } catch(e) {
       ctrl.abort();valid(gen);throw e;
     } finally {requests.delete(ctrl);clearTimeout(timer);}
+  }
+  async function publicRequest(gen,path,route,raw=false) {
+    valid(gen);
+    if(!token || !login || unauthorized)return {status:401,data:false};
+    const bucket=route.kind==='search'?'search':'core',paused=pauses.get(bucket);
+    if(paused?.until>Date.now())return {status:429,data:false,...paused.info,retryAfter:Math.ceil((paused.until-Date.now())/1000)};
+    const headers={Authorization:'Bearer '+token,'User-Agent':'XiaoGit-Desktop',
+      Accept:raw?'application/vnd.github.raw+json':'application/vnd.github+json'};
+    const ctrl=new AbortController();requests.add(ctrl);
+    const timer=setTimeout(()=>ctrl.abort(),20000);
+    let info={};
+    try {
+      // Manual mode exposes the first HTTP status; never fetch Location or Link.
+      const res=await fetch(API+path,{method:'GET',headers,signal:ctrl.signal,credentials:'omit',cache:'no-store',
+        referrerPolicy:'no-referrer',redirect:'manual'});
+      valid(gen);
+      requireThat(!res.redirected && (!res.url || res.url===new URL(API+path).href),403);
+      info=publicHeaders(res.headers);
+      const limited=info.remaining===0 || info.retryAfter!==undefined;
+      const status=res.status===403 && limited?429:res.status;
+      if(status===401)unauthorized=true;
+      if(status===429 || limited){
+        const now=Date.now(),reset=(info.reset||0)*1000-now;
+        const delay=(info.remaining===0 && reset>0)?Math.max(reset,(info.retryAfter||0)*1000):(info.retryAfter||60)*1000;
+        pauses.set(bucket,{until:now+delay,info:pick(info,['remaining','reset'])});
+      }
+      if(status!==200){
+        if(route.kind==='meta' && [301,302,307,308].includes(status)){
+          const loc=res.headers.get('location')?.replace(/^https:\/\/api\.github\.com(?=\/)/i,'');
+          if(loc && repoTarget(loc))info.location=loc;
+        }
+        ctrl.abort();
+        return {status,data:false,...info};
+      }
+      // A directory lookup may return a JSON listing even with the raw Accept header.
+      if(raw)requireThat(!/^application\/(?:vnd\.github\+)?json\b/i.test(res.headers.get('content-type')||''),502);
+      const bytes=await readBytes(res,raw?1024*1024:5000000);
+      valid(gen);
+      let value;
+      try {
+        const text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+        value=raw?text:JSON.parse(text);
+      }catch{throw new Failure(502);}
+      return {status,data:raw?value:publicData(route,value),...info};
+    }catch(e){
+      ctrl.abort();valid(gen);
+      return {status:e instanceof Failure?e.status:0,data:false,...info};
+    }finally{requests.delete(ctrl);clearTimeout(timer);}
+  }
+  async function publicGet(gen,p) {
+    const route=publicRoute(p);
+    if(route.repo){
+      const key=route.repo.toLowerCase(),explicit=route.kind==='meta';
+      let proof=proofs.get(key);
+      // A direct metadata request always revalidates. Concurrent child reads
+      // share that check, then retain only its verdict for this login generation.
+      if(explicit || !proof || (!proof.pending && proof.until<=Date.now())){
+        proof={};proofs.delete(key);
+        if(proofs.size>=128)proofs.delete(proofs.keys().next().value);
+        proofs.set(key,proof);
+        proof.pending=publicRequest(gen,'/repos/'+route.repo,{kind:'meta',repo:route.repo}).then(result=>{
+          valid(gen);
+          delete proof.pending;
+          if(result.status===200)proof.until=Date.now()+25000;
+          else if(proofs.get(key)===proof)proofs.delete(key);
+          return result;
+        });
+      }
+      if(proof.pending){
+        const check=await proof.pending;valid(gen);
+        if(explicit || check.status!==200)return check;
+        if(check.remaining===0 || check.retryAfter!==undefined)return {...check,status:429,data:false};
+      }
+      requireThat(proofs.get(key)===proof,409);
+    }
+    return publicRequest(gen,p.path,route,p.raw);
   }
   async function connect(gen,value,gist=false,expected='') {
     requireThat(matches(/^[a-zA-Z0-9_.-]{12,512}$/,value),401);
@@ -313,6 +532,10 @@ function createGitHub({fetch=globalThis.fetch,activate=async()=>({})}={}) {
         case 'token':only(p,['token','remember']);reset();return await connect(generation,p.token);
         case 'begin':return await begin(p);
         case 'activate':case 'poll':return await deviceAction(action,p,gen);
+        case 'publicGet':{
+          requireThat(token&&login&&p.as===login,401);
+          const result=await publicGet(gen,p);valid(gen);return result;
+        }
         case 'api':case 'syncList':case 'syncRead':case 'syncWrite':{
           requireThat(token&&login&&p.as===login,401);
           const result=await (action==='api'?api(gen,p):sync(gen,action,p));valid(gen);return result;

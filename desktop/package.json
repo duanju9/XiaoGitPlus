@@ -1,7 +1,7 @@
 {
   "name": "xiaogit-reader",
   "productName": "小Git书",
-  "version": "1.1.6",
+  "version": "2.1.1",
   "description": "小Git书 · 发现开源项目，与安卓设备加密同步",
   "license": "MIT",
   "main": "main.cjs"

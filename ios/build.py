@@ -1,5 +1,5 @@
 """From the repository root after npm ci: python3 ios/build.py"""
-import os, sys, tempfile, subprocess, shutil, plistlib, zipfile, hashlib
+import os, sys, tempfile, subprocess, shutil, plistlib, zipfile, hashlib, json
 from pathlib import Path
 from stage import stage
 
@@ -27,12 +27,12 @@ def link(out,exe):
     stub('WebKit','WKContentWorld WKWebView WKWebViewConfiguration')
     subprocess.run([tool('ld64.lld'),'-arch','arm64','-platform_version','ios','16.4','16.4','-pie','-no_adhoc_codesign','-o',exe,obj,*libraries],check=True)
 
-version='1.1.13'
+version=json.loads(Path('package.json').read_text(encoding='utf-8'))['version']
 icons=lambda names: {'CFBundlePrimaryIcon':{'CFBundleIconFiles':names}}
 orientations=['UIInterfaceOrientationPortrait','UIInterfaceOrientationLandscapeLeft','UIInterfaceOrientationLandscapeRight']
 manifest=dict(CFBundleName='XiaoGitPlus',CFBundleDisplayName='小Git书',CFBundleExecutable='XiaoGitPlus',
     CFBundleIdentifier='io.github.duanju9.XiaoGitPlus',CFBundleDevelopmentRegion='zh_CN',CFBundleInfoDictionaryVersion='6.0',
-    CFBundleVersion='15',CFBundleShortVersionString=version,CFBundlePackageType='APPL',
+    CFBundleVersion='28',CFBundleShortVersionString=version,CFBundlePackageType='APPL',
     CFBundleSupportedPlatforms=['iPhoneOS'],MinimumOSVersion='16.4',LSRequiresIPhoneOS=True,
     UIDeviceFamily=[1,2],UIRequiredDeviceCapabilities=['arm64'],UIUserInterfaceStyle='Light',
     UILaunchScreen={},CFBundleIcons=icons(['Icon60']),UISupportedInterfaceOrientations=orientations,

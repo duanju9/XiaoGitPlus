@@ -7,7 +7,7 @@ const asset = name => fs.readFileSync(`${process.argv[2]}/assets/${name}`,'utf8'
 const dom = new JSDOM(asset('index.html'),{url:'https://appassets.androidplatform.net/index.html',runScripts:'outside-only',pretendToBeVisual:true});
 const w=dom.window, d=w.document, $=s=>d.querySelector(s), $$=s=>[...d.querySelectorAll(s)];
 assert.ok($('script[src="/mobile.js"]'));
-w.Response=Response; w.scrollTo=()=>{}; w.HTMLElement.prototype.scrollIntoView=()=>{};
+w.Response=Response; w.Headers=Headers; w.TextDecoder=TextDecoder; w.scrollTo=()=>{}; w.HTMLElement.prototype.scrollIntoView=()=>{};
 w.HTMLDialogElement.prototype.showModal=function(){this.open=true}; w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'))};
 w.IntersectionObserver=class {observe(){} unobserve(){} disconnect(){}};
 w.localStorage.xgit=JSON.stringify({ack:1});
@@ -30,6 +30,13 @@ function mockGitHub(action,params){
  }
  if(action==='token'){logged=true;return ok({login:'tester'})}
  if(action==='logout')logged=false;
+ if(action==='publicGet'){
+   assert.ok(logged);assert.equal(params.as,'tester');
+   if(params.path==='/repos/team/demo/readme')return ok({type:'file',path:'README.md',encoding:'base64',content:Buffer.from('# Test\n# Architecture\nCPU backend.\n# Deployment\nExample.').toString('base64')});
+   if(params.path==='/repos/team/demo')return ok(publicRepo);
+   if(params.path.startsWith('/search/repositories?'))return ok({items:[]});
+   return {status:404,data:false};
+ }
  if(action!=='api')return ok({login:logged?'tester':''});
  assert.ok(logged); const {path,method,body}=params;const route=path.split('?')[0];
  if(route==='/repos/team/demo')return ok(publicRepo);

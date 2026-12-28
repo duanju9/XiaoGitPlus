@@ -5,6 +5,7 @@ import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import assert from 'node:assert/strict';
+import {navigate} from './ui-nav.mjs';
 const {chromium}=createRequire(import.meta.url)('playwright');
 const [android,web,desktop,ios]=process.argv.slice(2).map(s=>resolve(s));
 const phone='https://appassets.androidplatform.net',site='https://web.xgit.invalid',pc='https://pc.xgit.invalid';
@@ -24,12 +25,45 @@ try{
       if(u.pathname==='/favicon.ico')return r.fulfill({body:'',status:404});
       return r.fulfill({path,headers:{'Content-Security-Policy':u.origin===phone?csp:pcCsp}});
     }
-    return r.fulfill({json:{items:[]},headers:{'Access-Control-Allow-Origin':'*'}});
+    const headers={'Access-Control-Allow-Origin':'*'};
+    if(u.hostname==='api.github.com' && u.pathname==='/repos/cross/sample')return r.fulfill({headers,json:{id:333,full_name:'cross/sample',private:false,default_branch:'main',description:'离线示例'}});
+    return r.fulfill({json:{items:[]},headers});
   });
   await p.addInitScript(({phone,pc})=>{
     const login=()=>({status:200,data:{login:''}});
-    if(location.origin===pc)window.xgitDesktop={has:()=>false,clear:()=>{},github:async()=>login(),public:async()=>({items:[]}),translate:async t=>t};
-    if(location.origin===phone)window.XGitBridge={has:()=>false,clear:()=>{},saved:()=>false,github:id=>queueMicrotask(()=>xgitReply(id,200,btoa(JSON.stringify(login()))))};
+    const fake='cross-platform-unit-only';
+    const repo={id:678,full_name:'cross/Official',private:false,description:'mock'};
+    const signed=path=>{
+      window.signedPaths.push(path);
+      if(path.startsWith('/search/repositories?') && path.endsWith('archived%3Afalse%20is%3Apublic'))return {items:[repo]};
+      if(path==='/repos/cross/Official')return repo;
+      throw Error('Unexpected read '+path);
+    };
+    const github=(op,v)=>{
+      if(op==='token' && v.token===fake)return {status:200,data:{login:'fake-reader'}};
+      if(op==='publicGet' && v.as==='fake-reader' && v.raw===false)return {status:200,data:signed(v.path)};
+      return login();
+    };
+    if(location.origin===pc)window.xgitDesktop={has:()=>false,clear:()=>{},github:async(...args)=>github(...args),public:async()=>({items:[]}),translate:async t=>t};
+    if(location.origin===phone)window.XGitBridge={has:()=>false,clear:()=>{},saved:()=>false,github:(id,op,raw)=>queueMicrotask(()=>xgitReply(id,200,btoa(JSON.stringify(github(op,JSON.parse(raw))))))};
+    window.testAccount=async()=>{
+      window.signedPaths=[];
+      const native=[phone,pc].includes(location.origin),old=window.fetch;
+      window.fetch=async(url,options)=>{
+        if(!String(url).startsWith('https://api.github.com/'))return old(url,options);
+        if(native || options?.headers?.Authorization!=='Bearer '+fake)throw Error('Wrong authorization path');
+        return Response.json(String(url).endsWith('/user')?{login:'fake-reader'}:signed(String(url).slice('https://api.github.com'.length)));
+      };
+      try {
+        const account=window.xgitAccount;
+        account.open();document.querySelector('#usePat')?.click();
+        const change=new Promise(resolve=>window.addEventListener('xgit-account-changed',()=>resolve(),{once:true}));
+        document.querySelector('#ghToken').value=fake;document.querySelector('#ghConnect').click();await change;
+        const data=await window.xiaogitStandalone('/search?sort=best&q=sample');
+        const meta=await (await account.githubFetch('https://api.github.com/repos/cross/Official')).json();
+        return data.length===1 && data[0].id===repo.full_name && meta.id===repo.id && signedPaths.length===2 && !JSON.stringify(localStorage).includes(fake);
+      } finally {window.fetch=old;}
+    };
     if(!localStorage.xgit){
       localStorage.xgit=JSON.stringify({ack:1,personal:false,recording:false,reading:'original',save:[location.origin===phone?'demo/from-phone':'demo/receiver'],prompt:'platform-private'});
       if(location.origin===phone)localStorage['xgit.knowledge.v1']=JSON.stringify({v:1,notes:[{uid:'8'.repeat(32),id:'demo/from-phone',title:'本机资料',text:'演示用跨端记录',tags:['私有'],at:Date.now(),archived:false,category:'验证'}]});
@@ -39,14 +73,31 @@ try{
   const pass='isolated transfer mock phrase',click=s=>p.locator(s).first().click();
   for(const [name,url,width] of target){
     await p.setViewportSize({width,height:820});await p.goto(url,{waitUntil:'domcontentloaded'});
-    await click('#assistantStart button');await p.waitForSelector('#xgit-assistant[open]');
+    const small=width<=800, assistant=small?'[data-xgc=assistant]':'#assistantStart button';
+    await p.waitForSelector('#feed article');
+    assert.equal(await p.locator('body>aside').isVisible(),!small);
+    assert.ok(await p.evaluate(()=>!!(window.xgitFinder && window.xgitVersions && window.xgitHorizon && window.xgitCompact && window.xgitEnrich && window.xgitReader.openRef)));
+    if(small)await click('[data-xgc=search]');
+    await p.fill('#query','https://github.com/cross/sample.git?view=tmp');await p.press('#query','Enter');
+    await p.locator('.xgf-head').getByRole('button',{name:'分支与维护版'}).click();
+    assert.match(await p.innerText('#xgitVersions'),/cross\/sample/);
+    await click('[data-version=close]');await click(small?'[data-xgc=back]':'[data-act=clearSearch]');
+    await click(small?'[data-xgc=filter]':'#atlasBar [data-atlas=filters]');
+    assert.equal(await p.locator('#atlasFilters [data-axis]').count(),11);
+    await click('#atlasFilters [data-atlas=option][data-choice="小工具"]');await click('[data-atlas=apply]');
+    await click('#feed [data-atlas=portrait]');await click('#atlasPortrait [data-atlas=relations]');
+    assert.ok(await p.evaluate(()=>!!(window.xgitAtlas&&window.xgitLens&&window.xgitProbe&&window.xgitRelations&&window.xgitAtlasView)));
+    await click('#atlasPortrait [data-atlas=close]');await click('[data-atlas=reset]');
+    console.log(`PASS: ${name} staged local filters, project portrait and relations`);
+    await click(assistant);await p.waitForSelector('#xgit-assistant[open]');
     assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
     assert.equal(await p.evaluate(()=>!!(window.xgitTransfer&&window.xgitTrials&&window.xgitReports&&window.xgitKnowledge&&window.xgitBriefing&&window.xgitDiscovery&&window.xgitAppearance)),true);
     if(name==='Windows'){
       await p.emulateMedia({colorScheme:'dark'});await p.waitForSelector('html[data-xg-theme=dark]');
       await p.screenshot({path:android+'/assistant-wide.png'});await p.emulateMedia({colorScheme:'light'});
     }
-    await click('[data-assist=close]');await click('aside [data-nav="设置"]');
+    await click('[data-assist=close]');await navigate(p,'设置');
+    for(const key of ['#horizonSettings','#atlasSettings','[data-finder-settings]','.vx-settings'])assert.ok(await p.locator(key).isVisible());
     assert.equal(await p.locator('#androidUpdate').count(),name==='Android'?1:0);
     await click('[data-xga-theme=dark]');await click('#xgTransfer>summary');
     await p.fill('#xgTransfer [data-pass]',pass);
@@ -61,14 +112,16 @@ try{
       assert.match(await p.innerText('#xgTransfer [role=status]'),/收藏 \+1/);
       assert.equal(await p.evaluate(()=>localStorage.getItem('xgit.knowledge.v1')),null);
       await Promise.all([p.waitForEvent('domcontentloaded'),click('#xgTransfer [data-next]')]);
-      await p.waitForSelector('#assistantStart button');
+      await p.waitForSelector(assistant);
       assert.deepEqual(await p.evaluate(()=>JSON.parse(localStorage.xgit).save),['demo/receiver','demo/from-phone']);
       assert.equal(await p.getAttribute('html','data-xg-theme'),'dark');
     }
-    await click('aside [data-nav="收藏"]');await click('[data-act=knowledge]');
+    await navigate(p,'收藏');await click('[data-act=knowledge]');
     await p.waitForSelector('#xg-knowledge[open]');assert.match(await p.innerText('#xg-knowledge'),/演示用跨端记录/);
     assert.ok(await p.evaluate(pass=>!JSON.stringify(localStorage).includes(pass),pass));
     await p.screenshot({path:android+'/exchange-'+name+'.png'});
+    assert.equal(await p.evaluate(()=>Promise.race([window.testAccount(),new Promise(resolve=>setTimeout(()=>resolve(false),5000))])),true,name);
+    console.log(`PASS: ${name} staged signed search and exact lookup without guest retry`);
     assert.deepEqual(errors,[]);
     console.log(`PASS: ${name} staged Chromium entry, assistant, settings, channel isolation, ${name==='Android'?'encrypted export':'explicit import, merge, reload'} and notes`);
   }

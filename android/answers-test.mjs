@@ -117,7 +117,7 @@ try{
  await send('能举个具体例子吗？');await checkFull();await finish();
  await page.selectOption('#labDepth','normal');await send('仅按介绍解释');assert.equal((await materials())[0].files.length,0);await finish();
  await page.selectOption('#labDepth','auto');await click('#labReset');await send('有什么作用可以干什么？');assert.equal((await materials())[0].files.length,0);await finish();
- await click('#labClose');await click('article[data-id="DemoTeam/ChartKit"] h3');await click('[data-act="explain"]');
+  await click('#labClose');await click('article[data-id="DemoTeam/ChartKit"] .art');await click('[data-act="explain"]');
  await page.waitForSelector('#explanation .xg-entries a[data-kind=try]');await page.waitForFunction(()=>!document.querySelector('[data-act="explain"]').disabled);
  const explanation=await page.evaluate(()=>calls.at(-1).body.messages.at(-1).content);
  for(const phrase of ['不能当作独立应用','component library for React','npm install chartkit','https://play.example.org/chart'])assert.ok(explanation.includes(phrase),phrase);

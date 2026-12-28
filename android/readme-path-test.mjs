@@ -52,21 +52,39 @@ try {
   assert.ok(material.files.some(f=>f.path==='docs/api-architecture.md'));
   assert.ok(!calls.some(c=>c.url===raw+'api-architecture.md'||c.url.startsWith('https://outside.example/')));
 
-  // A project card must never reuse previously cached account data.
-  let signed=0;
-  w.xgitAccount={user:()=>({login:'demo'}),request:async()=>{signed++;return file('README.md','Account-only text');}};
+  // Standalone cards use the same signed-in channel but never inherit or
+  // replace the reader's cached text. An ordinary Star lookup stays separate.
+  const beforeSigned=calls.length,signed=[],lookups=[];
+  let answer=()=>Response.json(file('README.md','Account-only text'));
+  w.xgitAccount={user:()=>({login:'demo'}),channel:()=>'GitHub 官方 API · 已登录',
+    githubFetch:async(url,init)=>{signed.push({url,init});return answer();},
+    request:async path=>{lookups.push(path);throw Object.assign(Error('not starred'),{status:404});}};
   assert.match((await research.load(repo,{refresh:true})).readme,/Account-only/);
-  const anon=await research.load(repo,{anonymous:true,refresh:true,fallbackDocs:true});
-  assert.doesNotMatch(anon.readme,/Account-only/);assert.match(anon.readme,/Demo/);
-  assert.equal((await research.readmeDocument(repo)).text,'Account-only text');assert.equal(signed,1);
+  answer=()=>Response.json(file('docs/README.md','Freshly read via official API'));
+  const card=await research.load(repo,{anonymous:true,refresh:true,fallbackDocs:true});
+  assert.equal(card.readmeSource,'api');assert.match(card.readme,/Freshly read/);
+  assert.equal((await research.readmeDocument(repo)).text,'Account-only text');
+  assert.deepEqual(signed.map(c=>c.url),[api+'/readme',api+'/readme']);
+  assert.doesNotMatch(w.localStorage.getItem('xgit.research.v1'),/Account-only|Freshly read/);
 
-  // The last-resort account read should use only validated paths, too.
-  research.clear();response=()=>new Response('',{status:403});
+  // The official reader honors validated nested paths without issuing an
+  // automatic request to raw.githubusercontent.com for the embedded image.
+  research.clear();
   let path='plugins/widget/README.md';
-  w.xgitAccount={user:()=>null,request:async()=>file(path)};
-  assert.equal((await open()).querySelector('.xg-md a').href,blob+'plugins/widget/api-architecture.md');
-  path='../wrong/README.md';
+  answer=()=>Response.json(file(path));
+  const logged=await open();
+  assert.equal(logged.querySelector('.xg-md a').href,blob+'plugins/widget/api-architecture.md');
+  assert.equal(logged.querySelector('img'),null);
+  assert.equal(logged.querySelector('[data-xr-external]').href,blob+'plugins/widget/figures/flow.png');
+  research.clear();path='../wrong/README.md';
   assert.equal((await open()).querySelector('.xg-md a').href,blob+'api-architecture.md');
+  research.clear();answer=()=>new Response(null,{status:401});
+  w.xgitReader.open(repo);await new Promise(resolve=>setImmediate(resolve));
+  assert.match(w.document.querySelector('#xgit-reader .xr-error').textContent,/登录/);
+  assert.equal(signed.length,5);assert.deepEqual(lookups,Array(3).fill('/user/starred/'+repo));
+  assert.equal(calls.length,beforeSigned);
+  assert.ok(signed.every(c=>c.url===api+'/readme' && c.init.headers.Accept==='application/vnd.github+json'));
+  w.xgitReader.close();delete w.xgitAccount;
 
   const prefix='中文'.repeat(35000),long=prefix+'trailing'; // 210,000 UTF-8 bytes before the suffix.
   for(const make of [()=>Response.json(file('docs/README.md',long)),()=>new Response(long),
@@ -74,5 +92,5 @@ try {
     research.clear();response=make;
     assert.ok((await research.readme(repo))===prefix,'unexpected README byte limit');
   }
-  console.log('PASS: nested README links, images, entry cards, evidence, cache, API fallback and plain/JSON byte limits');
+  console.log('PASS: nested README links, images, card cache isolation, signed-in reader, 401 without retry and plain/JSON limits');
 }finally{w.close();}

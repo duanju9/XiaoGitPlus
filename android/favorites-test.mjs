@@ -1,5 +1,6 @@
 // Exercise staged assets under the actual Android CSP. All traffic terminates in this test.
 import assert from 'node:assert/strict';
+import {navigate} from './ui-nav.mjs';
 import {createRequire} from 'node:module';
 import {readFileSync} from 'node:fs';
 const {chromium} = createRequire(import.meta.url)('playwright');
@@ -59,6 +60,13 @@ try {
   assert.equal(await p.innerText('#favCount'),'1003 个项目');
   assert.equal(await p.locator('article').first().getAttribute('data-id'), original[0]);
   assert.equal(await p.locator('article[data-id="old/retired"]').count(),1);
+  await click('[data-atlas=filters]');await click('[data-atlas=option][data-choice="待核实"]');await click('[data-atlas=apply]');
+  assert.equal(await p.innerText('#favCount'),'1002 个项目');
+  await click('[data-fav=batch]');await click('[data-fav=all]');assert.equal(await p.innerText('#favSelected'),'已选 1002 / 1002');
+  await click('[data-atlas=reset]');assert.equal(await p.innerText('#favSelected'),'已选 0 / 1003');await click('[data-fav=batch]');
+  await click('article [data-atlas=portrait]');await click('[data-atlas=edit]');await click('[data-atlas=manual][data-choice="硬件固件"]');
+  await click('[data-atlas=save-edit]');await click('#atlasPortrait [data-atlas=close]');
+  assert.match(await p.evaluate(()=>localStorage['xgit.lens.v1']),/硬件固件/);
   await fits();
   await click('[data-group=none]');
   await click('[data-fav=manage]');
@@ -111,7 +119,7 @@ try {
   await p.waitForSelector('.lab-answer'); await click('#labClose');
   const calls = await p.evaluate(()=>window.mockCalls);
   assert.deepEqual(calls.map(x=>x[0]), ['current','chat']);
-  assert.doesNotMatch(JSON.stringify([requests,calls]),/私人标记|前端|工作|以前的留言/);
+  assert.doesNotMatch(JSON.stringify([requests,calls]),/私人标记|前端|工作|以前的留言|硬件固件|xgit\.lens/);
   await p.emulateMedia({colorScheme:'dark'});
   for (const width of [320,390,768,1280]) {
     await p.setViewportSize({width,height:780});
@@ -119,9 +127,10 @@ try {
     if (width===390) await p.screenshot({path:dir+'/favorites-dark.png'});
   }
   await click('[data-act=tab1]'); assert.equal(await p.innerText('.topic [data-act=topic]'),'#notes');
-  await click('aside [data-nav="设置"]'); await click('#clearData'); await click('#confirmErase');
+  await navigate(p,'设置'); await click('#clearData'); await click('#confirmErase');
   await p.waitForSelector('#notice[open]');
   assert.equal(await p.evaluate(()=>localStorage.getItem('xgit.favorites.v1')),null);
+  assert.equal(await p.evaluate(()=>localStorage.getItem('xgit.lens.v1')),null);
   assert.equal(await p.evaluate(()=>localStorage.getItem('xgit')),null);
   // A broken previous profile must not be silently replaced after re-opening.
   await p.evaluate(()=>{localStorage.xgit='{"save":null}';localStorage.xgitPage='previous snapshot';});
