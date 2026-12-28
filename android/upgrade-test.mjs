@@ -7,7 +7,7 @@ import {fixture,build} from './suite-fixture.mjs';
 const throughV2=['1.1.14','1.1.15','1.1.16','1.1.17','1.1.18','1.1.19','1.1.20','1.2.0','1.3.0','2.0.0'];
 const roots=[...(process.env.XG_UPGRADE_STAGES||'').split(':'),build];
 // XG_UPGRADE_STAGES contains each verified, immutable predecessor in order.
-const names=[...throughV2,'2.0.1','2.1.0','2.1.1'];
+const names=[...throughV2,'2.0.1','2.1.0','2.1.1','2.2.0'];
 assert.equal(roots.length,names.length);
 for(const dir of roots){
   assert.match(dir,/^\.android-build\/build\.[A-Za-z0-9]{8}$/);
@@ -22,7 +22,7 @@ const route=(r,u)=>{
 const v2=throughV2.length-1, target=names.length-1;
 const orders=[names.map((_,i)=>i),[0,v2]];
 if(target!==v2)orders.push([0,target],[v2,target]);
-orders.push([target-2,target],[target-1,target]);
+orders.push([target-3,target],[target-2,target],[target-1,target]);
 for(const order of orders)await fixture(async({p,click,nav,upgrade,calls})=>{
   const marker='只在升级测试里使用的旧备注';
   const retained={};
@@ -80,9 +80,10 @@ for(const order of orders)await fixture(async({p,click,nav,upgrade,calls})=>{
       case '2.0.0':
       case '2.1.0':
       case '2.1.1':
+      case '2.2.0':
       case '2.0.1':{
         await nav('收藏');assert.equal(await p.innerText('.fav-note'),marker);
-        if(['2.1.0','2.1.1'].includes(names[i])) {
+        if(['2.1.0','2.1.1','2.2.0'].includes(names[i])) {
           assert.equal(await p.locator('[data-act=versionLibrary]').count(),1);
           assert.ok(await p.locator('[data-xgc=saved]').isVisible());
           assert.equal(await p.evaluate(()=>localStorage.getItem('xgit.finder.v1')),null);

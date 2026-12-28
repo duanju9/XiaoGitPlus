@@ -11,6 +11,7 @@
     for (const [k, arr] of Object.entries(values)) {
       if (!Object.hasOwn(defs, k) || !Array.isArray(arr) || arr.length > (single.includes(k) ? 1 : defs[k].options.length) ||
           new Set(arr).size !== arr.length || arr.some(v => !defs[k].options.includes(v))) throw Error('请重新选择分类');
+      if (k==='form' && arr.includes('单项 Skill') && arr.includes('Skill 合集')) throw Error('单项 Skill 和 Skill 合集不能同时选择');
     }
   }
   function decode(raw) {
@@ -82,11 +83,11 @@
       // Search may enrich an existing object in place. Never reuse an old
       // classification if its public inputs, evidence or correction changed.
       if (hit && hit.info === info && hit.overrides === overrides && hit.desc === x.desc && hit.topics === x.topics &&
-          hit.title === x.title && hit.zh === x.zh && hit.lang === x.lang && hit.stars === x.stars && hit.cat === x.cat && hit.id === id &&
+          hit.title === x.title && hit.zh === x.zh && hit.lang === x.lang && hit.stars === x.stars && hit.starsUnknown===x.starsUnknown && hit.cat === x.cat && hit.id === id &&
           hit.createdAt === x.createdAt && hit.pushedAt === x.pushedAt && hit.archived === x.archived)
         return hit.result;
       const result = infer(x, info, Date.now(), overrides);
-      cache.set(x, {id, info, overrides, result, desc:x.desc, topics:x.topics, title:x.title, zh:x.zh, lang:x.lang, stars:x.stars, cat:x.cat,
+      cache.set(x, {id, info, overrides, result, desc:x.desc, topics:x.topics, title:x.title, zh:x.zh, lang:x.lang, stars:x.stars, starsUnknown:x.starsUnknown, cat:x.cat,
         createdAt:x.createdAt, pushedAt:x.pushedAt, archived:x.archived});
       return result;
     }

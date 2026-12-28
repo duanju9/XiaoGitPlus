@@ -354,6 +354,7 @@ function acceptSearch(x) {
   const previous = db.get(x.id);
   if (!previous) { putProject(x); return x; }
   if (previous.fetchedAt && x.fetchedAt && x.fetchedAt<previous.fetchedAt) return previous;
+  if (previous.starsUnknown && Number.isSafeInteger(x.stars) && x.stars>=0 && x.starsUnknown===undefined) previous.starsUnknown=false;
   if (seed.includes(previous)) {
     for (const field of ['branch','stars','starsUnknown','repoId','fork','archived','createdAt','pushedAt','updatedAt','fetchedAt']) {
       if (x[field] !== undefined) previous[field]=x[field];
@@ -583,14 +584,21 @@ function navigationView() {
   document.body.dataset.xgCat=String(cat);
   const filters=atlas?.getFilters?.()||{};
   compact?.update({page,cat,mode,busy:finding?finder.state().busy:busy,
-    kind:filters.kind?.length===1 ? filters.kind[0] : '',
+    kind:filters.kind?.length===1 ? filters.kind[0] : singleChoice(filters.form,'Skill') ? 'Skill' :
+      singleChoice(filters.agent,'给 Agent 用') ? '给 Agent 用' : '',
     filters:Object.values(filters).reduce((n,arr)=>n+arr.length,0),
     discover:!!poolId,searching:page==='搜索'});
 }
+function singleChoice(values, item) {return values?.length===1 && values[0]===item;}
 function chooseKind(kind) {
   if (page!=='发现' || cat || poolId) goto('发现');
   const next=atlas?.getFilters?.() || {};
-  if (kind) next.kind=[kind]; else delete next.kind;
+  // These two rail shortcuts are facets, not primary types. Do not discard
+  // other, manually combined filters when navigating between channels.
+  if (singleChoice(next.form,'Skill')) delete next.form;
+  if (singleChoice(next.agent,'给 Agent 用')) delete next.agent;
+  delete next.kind;
+  if (kind) next[kind==='Skill'?'form':kind==='给 Agent 用'?'agent':'kind']=[kind];
   atlas?.setFilters?.(next);
   scrollTo(0,0);
 }
@@ -1292,8 +1300,8 @@ function toggle(k, x) {
   const before = state[k], previous = state.extra[x.id];
   state[k] = has(k, x) ? state[k].filter((y) => y !== v) : [v, ...state[k]];
   if (k === 'save' && has(k, x) && seed.includes(x)) {
-    const {id, title, desc, lang, stars, branch, topics, zh} = x;
-    state.extra[id] = {id, title, desc, lang, stars, branch, topics, zh, imgs:[]};
+    const {id, title, desc, lang, stars, branch, topics, zh, starsUnknown} = x;
+    state.extra[id] = {id, title, desc, lang, stars, branch, topics, zh, ...(starsUnknown?{starsUnknown:true}:{}), imgs:[]};
   } else remember(x);
   // Don't signal, sync or claim success for an explicit action that didn't fit.
   if (!persist()) {

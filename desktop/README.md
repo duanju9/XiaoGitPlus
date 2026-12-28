@@ -1,6 +1,8 @@
-# Windows 桌面版 · 2.1.1
+# Windows 桌面版 · 2.2.0
 
-[下载 x64 便携包](https://github.com/duanju9/XiaoGitPlus/releases/download/v2.1.1/XiaoGit-2.1.1-Windows-x64.zip)后在 Windows 10 / 11 右键「全部解压」，打开 `XiaoGit.exe`。无需管理员权限，不依赖 Node 服务。请勿分离运行时文件。此社区版未做 Windows 代码签名，建议使用 PowerShell `Get-FileHash .\XiaoGit-2.1.1-Windows-x64.zip` 对照[同版 SHA256SUMS.txt](https://github.com/duanju9/XiaoGitPlus/releases/download/v2.1.1/SHA256SUMS.txt)，不要关闭系统保护。
+[下载 x64 便携包](https://github.com/duanju9/XiaoGitPlus/releases/download/v2.2.0/XiaoGit-2.2.0-Windows-x64.zip)后在 Windows 10 / 11 右键「全部解压」，打开 `XiaoGit.exe`。无需管理员权限，不依赖 Node 服务。请勿分离运行时文件。此社区版未做 Windows 代码签名，建议使用 PowerShell `Get-FileHash .\XiaoGit-2.2.0-Windows-x64.zip` 对照[同版 SHA256SUMS.txt](https://github.com/duanju9/XiaoGitPlus/releases/download/v2.2.0/SHA256SUMS.txt)，不要关闭系统保护。
+
+在「发现」选 Skill 或给 Agent 用，也可以按 AI 形态、Agent 用途、适配助手组合筛选。点击卡片标签查看依据。单仓核验可额外勾选检查技能文件名，不下载技能正文、不执行指令。
 
 从旧版升级时先备份重要资料，退出旧程序后将新版解压到新文件夹。搜索框可粘贴仓库或文件链接；「分支与维护版」可看分支、Fork 和差异。登录后搜索、文件和资料核验都走账号的 GitHub 官方 API。遇到授权或限流错误不会改用匿名请求；登录时的活跃榜按近期推送项目的总 Star 排序，不是 Trending 原榜。
 
@@ -18,7 +20,7 @@ node desktop/github-test.cjs
 python3 desktop/build.py --runtime /path/to/electron-v45.8.2-win32-x64.zip
 ```
 
-构建脚本验证固定的官方 SHA-256 和 PE x64 架构，只装入列出的前端资源、主进程、预加载桥和许可文件，输出 `.desktop-build/build.*/XiaoGit-2.1.1-Windows-x64.zip`。用 `--stage-only` 可只生成应用目录。界面运行在 `xiaogit://app` 安全来源；渲染端不开放 Node，跨域页面不能调用 IPC。主进程使用受限 GitHub 接口，普通登录不请求 Gist。只在用户选择同步时请求涵盖所有 Gist 的 `gist` 权限。自行分发建议替换两端的 OAuth Client ID，勿放入 Client Secret。
+构建脚本验证固定的官方 SHA-256 和 PE x64 架构，只装入列出的前端资源、主进程、预加载桥和许可文件，输出 `.desktop-build/build.*/XiaoGit-2.2.0-Windows-x64.zip`。用 `--stage-only` 可只生成应用目录。界面运行在 `xiaogit://app` 安全来源；渲染端不开放 Node，跨域页面不能调用 IPC。主进程使用受限 GitHub 接口，普通登录不请求 Gist。只在用户选择同步时请求涵盖所有 Gist 的 `gist` 权限。自行分发建议替换两端的 OAuth Client ID，勿放入 Client Secret。
 
 ## 跨端测试
 

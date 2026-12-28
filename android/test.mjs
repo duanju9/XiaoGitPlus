@@ -92,7 +92,7 @@ const mobile=asset('mobile.js').split('import("./app.js")')[0].replace(/^import 
 await w.eval(`(async()=>{${asset('github.js').replace('export async function','async function')}\n${mobile}\nawait (async()=>{${asset('app.js')}\n})();})()`);
 const wait=async fn=>{for(let i=0;i<80;i++){if(fn())return;await new Promise(r=>setTimeout(r,15))}throw Error('Timed out '+fn+' '+$('#labStatus').textContent)};
 const ask=async text=>{$('#labInput').value=text;$('#labSend').click();await wait(()=>!$('#labSend').disabled)};
-assert.equal($$('article').length,24);
+assert.equal($$('article').length,32);
 $('article .art').click();await wait(()=>$('dialog').open);const view=$$('dialog button').find(b=>b.textContent==='查看 GitHub');assert.ok(view);view.click();await wait(()=>$('.xr-copy'));assert.ok(w.xgitReader.isOpen());w.xgitBack();assert.equal(w.xgitReader.isOpen(),false);assert.equal($('dialog').open,true);$('dialog').close();
 $('article [data-act=labAsk]').click();await ask('介绍');assert.equal(calls.length,0);assert.match($('#labStatus').textContent,/配置 API/);
 $('#labSetup').click();$('#url').value='https://mock.example/v1/chat/completions';$('#model').value='demo';$('#key').value='mock-placeholder';$('#keepKey').checked=true;

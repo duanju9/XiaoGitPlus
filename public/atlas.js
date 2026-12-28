@@ -4,7 +4,8 @@
 
   const axis = (label, list) => Object.freeze({label, options: Object.freeze(list.split('|'))});
   const defs = Object.freeze({
-    kind: axis('项目类型', '编程语言|底座|框架|库与组件|平台系统|大工具|小工具|插件扩展|AI 模型|数据资源|模板成品|知识教程|硬件固件|其他'),
+    // Existing option positions are persistent cache IDs. Append, never reorder.
+    kind: axis('项目类型', '编程语言|底座|框架|库与组件|平台系统|大工具|小工具|插件扩展|AI 模型|数据资源|模板成品|知识教程|硬件固件|其他|Agent Skill|MCP 服务|AI Agent|提示词与规则|自动化工作流'),
     field: axis('应用领域', '人工智能|编程|效率|设计|音视频|游戏|硬件|办公|教育|网络|数据|系统|安全|趣味|生活|阅读'),
     use: axis('用途', '下载就用|打开就用|部署使用|集成使用|改造使用|学习研究|获取资源|寻找灵感'),
     audience: axis('适用人群', '普通用户|办公人员|学生与教师|程序员|AI 爱好者|内容创作者|设计师|音视频工作者|服务器与 NAS 玩家|硬件玩家|独立开发者|企业与团队'),
@@ -14,7 +15,10 @@
     cost: axis('成本与条件', '免费|无需注册|无需密钥|完全离线|需要服务器|需要显卡|按量付费|付费增强'),
     stage: axis('成熟度', '萌芽|实验|开发中|成长|成熟|维护|长期沉寂|已归档'),
     theme: axis('价值专题', '开源平替|效率神器|冷门宝藏|黑科技|一人开发|隐私优先|老设备复活|自建服务|AI 改造|一键部署'),
-    remix: axis('改造难度', '直接换皮|简单改造|模块扩展|深度定制|底层研发')
+    remix: axis('改造难度', '直接换皮|简单改造|模块扩展|深度定制|底层研发'),
+    agent: axis('Agent 用途', '给 Agent 用|开发 Agent|Agent 本体|运行与管理|学习与索引'),
+    form: axis('AI 形态', 'Skill|单项 Skill|Skill 合集|Skill 索引|Skill 管理|MCP 服务端|MCP 客户端|MCP SDK|Agent 工具|Agent 插件|子代理|Hooks|提示词|指令规则|工作流|框架与 SDK|记忆与检索|评测与观测|执行沙箱'),
+    client: axis('适配助手', 'Claude Code|Codex|Cursor|GitHub Copilot|Gemini CLI|OpenCode|OpenClaw|Windsurf|Cline|Claude Desktop')
   });
 
   // Exact repository identities only. These are editorial type judgements, not
@@ -101,7 +105,7 @@
         const start = offset + match.index;
         offset = start + match[0].length;
         if (excluded(text, start, offset)) continue;
-        const source = sources.find(([, end]) => start < end)[0];
+        const source = sources.find(([, end]) => start + Number(match[0].startsWith(';')) < end)[0];
         return source + '：' + (hint || `“${match[0].trim().slice(0, 32)}”`);
       }
       return '';
@@ -159,8 +163,16 @@
       .replace(/\b(?:based on|powered by|built (?:on|with)|written in|using|for|supports?|compatible with|integrates? with|(?:comes )?with (?:an? )?(?:tutorial|guide|example|extension|optional|plugin)) [^;,.!?]*/g, ';')
       .replace(/(?:附带?|配有|提供|含有)(?:完整|入门|使用|安装|开发|示例)?(?:教程|指南|例子|示例代码)/g, '')
       .replace(/(?:使用|采用|基于|依赖|适配|支持|兼容)[^;。，,]{1,28}?(?:框架|组件库|编程语言|插件|操作系统|数据库|引擎|模型|平台)(?:编写|开发|构建)?的?/g, '')];
+    const agentRows = [...summary, lead].map(([label, text]) => [label, text
+      .replace(/\[[^\]]{0,120}\]\([^)]{0,320}\)/g,';')
+      .replace(/\b(?:user|real[ -]estate|travel|insurance|sales|ssh|monitoring|football|game)[ -]agents?\b/g,'unrelated')
+      .replace(/(?:\b(?:built|written|created|generated|powered) (?:with|using|by)|(?:由|使用|用(?!的|于|来)) ?[^;。,]{1,30}?(?:生成|编写|写的|开发的|构建))[^;。,]*/g,';')]);
     return {
       name, readme, headings: document.headings, summary: index(summary), topics: index(topics),
+      identity:index(agentRows),
+      artifact:index(agentRows.map(([label,text])=>[label,text
+        .replace(/\b(?:uses?|integrates? with|based on|supports?|supporting|compatible with|connects? to|works? with|for|using) [^;,.!?]*/g,';')
+        .replace(/(?:兼容|支持|使用|基于|接入|连接|依赖) ?(?:外部|第三方|任意|已有)? ?(?:mcp[ -]?(?:servers?|clients?|服务端|服务器|客户端)|(?:agent[ -]?)?skills?\b|智能体技能)/g,';') ])),
       direct:index(direct),
       verified: index([subject(summary[0])]), subject: index(summary.map(subject)),
       main: index([...summary, ...topics, lead]),
@@ -195,9 +207,10 @@
     ['其他', /艺术项目|个人档案|组织介绍|\b(?:profile readme|art project|community profile)\b/]
   ];
 
-  function classify(e, add) {
+  function classify(e, add, primary) {
     const known = editorial.get(e.name);
     if (known) return add('kind', known[0], '本地编辑判断：' + known[1]);
+    if (primary) return add('kind', ...primary);
     const awesome = e.repo(/^awesome[-.]/);
     for (const match of [e.verified, e.subject, e.summary, e.intro, e.topics, e.repo]) {
       if (match===e.repo && awesome) return add('kind', '数据资源', awesome + '（推测为资源集）');
@@ -212,6 +225,148 @@
     if (weak && e.headings.length>=3 && e.intro(guide))
       return add('kind','知识教程','README 标题与多个章节：推测为知识指南');
     if (weak) return add('kind','知识教程',`${weak}（仅为指南线索，弱推测）`);
+  }
+
+  // Delivery format, consumer and compatible host are independent. A CLI can
+  // ship an optional skill; a tutorial ABOUT a skill isn't a skill at all.
+  const clients = [
+    ['Claude Code','claude[ -]?code'],['Codex','(?:openai[ -])?codex(?:[ -]cli)?'],
+    ['Cursor','cursor(?:[ -]ide)?'],['GitHub Copilot','github[ -]copilot'],
+    ['Gemini CLI','gemini[ -]cli'],['OpenCode','open[ -]?code'],['OpenClaw','open[ -]?claw'],
+    ['Windsurf','windsurf'],['Cline','cline'],['Claude Desktop','claude[ -]desktop']
+  ];
+  const agentHost = '(?:'+clients.map(([,word])=>word).join('|')+')';
+  const marker = new RegExp('\\b'+agentHost+'\\b|\\b(?:skills?|agents?|agentic|sub-?agents?|mcp|prompts?|n8n|dify|model context protocol|llms?|ai|(?:claude|gemini|copilot-instructions)\\.md)\\b|\\.cursorrules\\b|智能体|子代理|提示[词语]|技能包|大模型');
+  const hostMention = new RegExp('\\b'+agentHost+'\\b');
+  const skillTarget = new RegExp('(?:\\bagents?\\b|智能体|'+hostMention.source+'|\\bclaude\\b)[ -]?(?:(?:使用|调用|用|专用)?的 ?)?(?:skills?\\b|技能)');
+  const skillFor = new RegExp('(?:\\bskills?\\b|技能)(?:[ -]?(?:合集|包|集|pack|collection))?[ -]?(?:for|适用于?|适配|面向) ?(?:ai |coding )?(?:agents?\\b|智能体|'+agentHost+'\\b)');
+  const relatedHost = clients.map(([name,word])=>{
+    const target='\\b'+word+'\\b';
+    const join='(?: ?(?:, ?(?:and |or )?|、|/|&|和|与|及|或|and|or) ?)';
+    return [name,
+      new RegExp('(?:\\b(?:for|supports?|on|compatible with|works? with|install (?:in|into)|targeting) |适配|支持|适用于?|兼容|面向|供|给|用于|专为) ?(?:'+agentHost+join+'){0,6}'+target+'|'+target+'[ -]?(?:的 ?)?(?:skills?\\b|hooks?\\b|rules?\\b|plugins?\\b|sub-?agents?\\b|extensions?\\b|技能|插件|专用|规则|适配|可用|子代理|钩子)'),
+      new RegExp(target+' ?(?:暂不支持|不支持|不兼容|未适配|(?:support )?(?:is )?(?:unsupported|not (?:yet )?(?:supported|available)))|(?:不兼容|不支持|不适用|未适配|不适配|尚未支持|\\b(?:not (?:for|compatible with)|no support for|does not support) ) ?'+target),
+      new RegExp(target+'[ -](?:skills?|rules?|plugins?|hooks?|sub-?agents?)\\b')];
+  });
+
+  const skillCollections = new Set(['anthropics/skills','openai/skills','vercel-labs/agent-skills']);
+  function agentTraits(e, proof, add, deny, skillBlocked, cachedTree) {
+    const tree = proof.skillTree, count = Number.isSafeInteger(tree?.count) && tree.count>0 && tree.count<=12000 ? tree.count : 0;
+    const byTree = count ? `核验目录：${tree.truncated?'至少 ':''}${count} 份 SKILL.md，按文件名推测` : '';
+    const known = skillCollections.has(e.name) ? '本地编辑判断：已知的 Agent Skills 合集' : '';
+    const {identity, artifact, repo, topics} = e;
+    if (!byTree && !known && !identity(marker) && !topics(marker) && !repo(marker) && !/\bskill\.md\b/.test(e.readme)) return;
+    let primary;
+    const type = (kind, why) => { if (why && !primary) primary=[kind,why]; };
+    const form = (v, why) => add('form',v,why);
+    const role = (v, why) => add('agent',v,why);
+    const about = /\b(?:agents?|agentic|sub-?agents?|mcp|model context protocol|claude[ -]code|codex cli|openclaw)\b|智能体|子代理/;
+    const named = re => topics(re,'匹配专用主题，推测') || repo(re,'匹配专用名称，推测');
+    const skills = artifact(skillTarget,'明确描述面向智能体的技能') || identity(skillFor,'供智能体使用的技能');
+    const skillName = !identity(/\b(?:supports?|compatible with|integrates? with) (?:[\w-]+ ){0,3}skills?\b|(?:支持|兼容|适配|接入).{0,14}(?:skills?|技能)/) &&
+      named(/\b(?:claude(?:[ -]code)?|codex|agent|openclaw|cursor|opencode|gemini[ -]cli)[ -]skills?\b/);
+    const specific = skills || skillName || known || byTree;
+    const learning = identity(/(?:how to (?:build|create|write|make)|tutorials?|guide to|learn to (?:build|create)|course on|specification for|skills? specification)\b|教程|如何(?:编写|开发|创建)|(?:技能|skills?) ?(?:规范|开发指南)|入门课程/,'技能或智能体的教程、规范') ||
+      repo(/\b(?:tutorial|course|cookbook|guide)\b/,'教程类仓库名，推测');
+    const directory = identity(/\b(?:curated (?:list|links?|directory)|(?:list|directory|index|catalog(?:ue)?) of|awesome[ -](?:list|collection)|links to|registry of|(?:mcp servers?|skills?)[ -](?:list|index|directory))\b|资源导航|导航站|链接(?:合集|清单)|(?:技能|skills?|mcp ?服务(?:器|端)?) ?(?:清单|索引|目录导航|导航|推荐列表|收录)|精选列表/,'目录、索引或外部链接清单') ||
+      repo(/^awesome[-. ]/,'Awesome 索引，推测');
+    const manager = identity(/\b(?:skills?(?:\.md)?[ -](?:manager|installer|validator|linter|generator|builder|creator|marketplace|registry|hub|cli|management)|(?:manage|managing|install and manage|discover and install|validate|create and manage|(?:tool|cli|app) (?:to install|for installing)) (?:your )?(?:agent |claude(?: code)? )?skills)\b|(?:技能|skills?) ?(?:包)?(?:管理器|管理工具|安装器|生成器|校验器|市场|商店)|管理(?:和安装)?(?:智能体| ?agent ?)?(?:技能|skills?)/,'管理、制作或分发技能的工具') ||
+      named(/\bskills?[ -](?:manager|installer|hub|marketplace|registry|creator)\b/);
+    const context = specific || identity(about) || topics(about) || identity(/\bskill\.md\b/) || repo(/\b(?:agent[ -](?:skills?|tools?|sdk|framework)|mcp[ -](?:sdk|server|client))\b/);
+    function hosts() {
+      for (const [name,match,unsupported,re] of relatedHost) {
+        const why = (count && list(tree.clients,10).includes(name) && byTree) || identity(match,`标明面向 ${name}`) ||
+          (e.readme && e.direct(match,`有 ${name} 适配线索，推测`)) || named(re);
+        add('client',name,why);
+        deny('client',name,e.direct(unsupported,`资料明确不支持 ${name}`));
+      }
+    }
+    if (context && (learning || (directory && !manager))) {
+      const why=learning || directory;
+      role('学习与索引',why);
+      if (!learning && specific) form('Skill 索引',why);
+      type(learning?'知识教程':'数据资源',why);
+      // An index can also ship its own skills. Only a checked directory
+      // (not an advertised number of links) can override the default.
+      if (!count) { if (directory && specific) hosts(); return primary; }
+    }
+    if (manager && (context || identity(hostMention))) {
+      form('Skill 管理',manager);role('运行与管理',manager);type('小工具',manager);
+    }
+    const installed = e.direct(/(?:^|;| )(?:\.[\w-]+\/)?skills\/[\w.-]{1,90}\/skill\.md\b|(?:includes?|contains?|provides?|ships? with) (?:an? |the )?(?:root )?skill\.md\b|\b(?:an?|one|single) skill\.md file for\b|(?:含有|附带|包含|提供|内置)(?:了|一份)? ?skill\.md\b|(?:\.claude|\.agents|\.codex)\/skills\/[\w.-]{1,90}\//,'说明中有技能文件或安装路径线索，推测');
+    const skill = !skillBlocked && (byTree || (!manager && (skills || installed || known || skillName)));
+    const skillOnly = skill && !identity(/\b(?:ships? with|bundled? with|supports?|includes?|optionally|optional|integrates? with|(?:cli|server|app|plugin) with)\b[^;]{0,24}\bskills?\b|(?:另附|附带|自带|支持|内置|随附|可选|同时提供)[^;]{0,12}(?:技能|skills?\b)/);
+    if (skill) {
+      form('Skill',skill);
+      // A cached directory decision already includes a subtype if known.
+      // Do not invent a count after reopening a truncated result.
+      const bundle = count || cachedTree ? count>=2 && byTree : known || identity(/\b(?:collection of|set of|bundle of|pack of|library of|multiple|several|\d{2,}|[2-9]) (?:[\w-]+ ){0,5}skills\b|\bskills?[ -](?:collection|bundle|pack|library)\b|(?:技能|skills?) ?(?:包合集|合集|集合|套装|集|组合|库)|(?:多项|多个|一组|一套|多种)[^;]{0,16}(?:技能|skills?\b)/,'有多项技能的说明');
+      const single = count || cachedTree ? count===1 && !tree.truncated && byTree : identity(/\b(?:an?|one|single|standalone) (?:[\w-]+ ){0,5}skill\b(?![ -](?:pack|bundle|collection|manager))|\b(?:agent|claude code|codex) skill(?: for |:|(?=;))|(?:单个|单项|一个|一项|一款)[^;]{0,14}(?:技能|skill\b)/,'单项技能的描述，推测');
+      if (bundle) form('Skill 合集',bundle);
+      else if (single) form('单项 Skill',single);
+      if (skillOnly && (skills || known || skillName || ((installed || tree?.root) && !e.subject(/\b(?:cli|framework|app|sdk|library|platform|server|plugin|editor)\b|应用|平台|框架|插件|工具|客户端/)))) type('Agent Skill',skill);
+    }
+    const mcpSdk = identity(/\b(?:mcp|model context protocol)[ -](?:sdk|framework|library|developer kit)\b|\b(?:sdk|framework) for (?:building )?mcp\b|mcp ?(?:开发包|开发框架|工具包)/,'MCP 开发工具包') || named(/\bmcp[ -]sdk\b/);
+    const mcpManager = identity(/\b(?:mcp[ -]servers? (?:manager|installer|management|registry|dashboard)|(?:managing|manage) mcp servers)\b|mcp ?(?:服务器|服务端)?管理/,'MCP 服务管理工具');
+    if (mcpManager) {role('运行与管理',mcpManager);type('小工具',mcpManager);}
+    const server = !mcpSdk && !mcpManager && (artifact(/\b(?:mcp|model context protocol)(?: \(mcp\))?[ -]?servers?\b|\bmcp ?(?:服务端|服务器|服务(?!器?开发))/,'以 MCP 服务端提供能力') || named(/\bmcp[ -]servers?\b/));
+    const client = !mcpSdk && (artifact(/\b(?:mcp|model context protocol)[ -]?clients?\b|\bmcp ?客户端/,'MCP 客户端') || named(/\bmcp[ -]client\b/));
+    form('MCP SDK',mcpSdk);form('MCP 服务端',server);form('MCP 客户端',client);
+    if (client) role('运行与管理',client);
+    type('库与组件',mcpSdk);type('MCP 服务',server);type('小工具',client);
+
+    const toolkit = artifact(/\b(?:(?:multi[ -]?)?(?:ai |llm |coding )?agents?|agentic)[ -](?:development[ -])?(?:framework|sdk|toolkit|development kit)\b|(?:智能体|\bagents?\b) ?(?:开发|编排)?(?:框架|开发包|工具包|sdk)|(?:开发|构建|编排)(?:多|ai ?)?(?:智能体|agents?)的?(?:框架|开发包)/,'智能体开发框架或 SDK') ||
+      identity(/\b(?:framework|sdk|library|toolkit) (?:for|to) (?:building|build|creating|create|developing|develop|orchestrating) (?:[\w-]+ ){0,3}agents?\b|(?:构建|开发|编排) ?(?:多|ai ?)?(?:智能体|agents?\b) ?的? ?(?:开发)?(?:框架|sdk|工具包)/,'用于构建智能体的开发工具') || named(/\bagents?[ -](?:framework|sdk)\b/);
+    const building = identity(/\b(?:build|building|create|creating|develop|developing|orchestrate) (?:[\w-]+ ){0,3}(?:ai |llm |autonomous |coding )agents?\b|(?:构建|创建|开发|编排) ?(?:自己的|自定义|多|ai ?){0,2}(?:智能体|agents?\b)/,'用于构建或编排智能体');
+    form('框架与 SDK',toolkit);
+    role('开发 Agent',toolkit || building || mcpSdk);
+    if (toolkit) type(identity(/\bsdk\b|开发包/)?'库与组件':'框架',toolkit);
+    const operating = identity(/(?:运行|部署|托管|管理|监控) ?(?:和管理|多个|多|ai ?|开源)?(?:智能体| ?agents?\b)|(?:智能体|agent) ?(?:管理|运行|托管)?平台|\b(?:run|host|manage|deploy|monitor) (?:your |multiple )?(?:ai |llm |coding )?agents\b|\b(?:agent[ -](?:ops|runtime|platform|orchestrator)|agentops)\b/,'运行、部署或管理智能体');
+    role('运行与管理',operating);
+    const target = identity(/(?:给|供|为|面向|专为|适用于|用于) ?(?:ai ?|编程|编码|代码|大模型|各类)?(?:智能体|agents?\b) ?(?:调用|使用|用|执行|操作|设计|打造|准备|集成|的|而建)|\b(?:tools?|tools? kit|utilities|browser|cli|api|connector|automation|search|interface|built|designed|made|optimized|tooling) (?:specifically )?for (?:[\w-]+ ){0,2}agents?\b|\b(?:agents?[ -](?:tools?|friendly|first)|agentic tools?)\b|(?:智能体|agent) ?(?:可调用|专用|工具)/,'明确供智能体调用或使用') || named(/(?<!user[ -])\bagent[ -](?:tools?|friendly)\b/);
+    const rule = artifact(/\b(?:cursor[ -]rules?|agent (?:instructions|rules))\b|(?:智能体|agent|cursor|claude code) ?(?:指令集|规则集?|行为规则)/,'助手指令或规则集') ||
+      artifact(/(?:^|;|templates? for |collection of |示例|模板|规则) ?(?:#+ )?(?:(?:agents|claude|gemini|copilot-instructions)\.md|\.cursorrules)\b(?=$|;|[ -](?:examples?|templates?|files?|collection|rules?|for|参考|模板|范例)| ?(?:参考|模板|范例|示例))/,'助手指令文件或模板') || named(/\b(?:cursor[ -]rules|agent[ -]instructions)\b/);
+    const prompt = artifact(/(?:提示词|提示语)(?:模板|合集|集合|清单|库|大全|集)|系统提示词(?!生成)|\b(?:system prompts?|prompt[ -](?:templates?|library|collection|pack)|(?:collection|library|set) of (?:[\w-]+ ){0,3}prompts?)\b/,'提示词或提示词模板') ||
+      identity(/\bprompts? for (?:ai )?agents?\b|(?:智能体|agent) ?(?:专用|用的|的)?提示词(?!生成)/,'面向智能体的提示词');
+    const workflow = identity(/(?:n8n|dify|ai|智能体|agentic|agents?) ?(?:自动化)?工作流(?!引擎|平台|管理)|\b(?:n8n|dify|ai|agents?|agentic)[ -]workflows?\b(?! (?:engine|platform|builder|orchestration))|\bworkflow templates? for (?:n8n|dify)\b/,'AI 或自动化工作流');
+    form('指令规则',rule);form('提示词',prompt);form('工作流',workflow);
+    type('提示词与规则',rule || prompt);type('自动化工作流',workflow);
+    const integrations = [
+      ['子代理', /\bsub[ -]?agents?\b|子(?:代理|智能体)/],
+      ['Hooks', /\bhooks?\b|钩子/],
+      ['Agent 插件', /\b(?:plugins?|extensions?|add-?ons?)\b|插件|扩展包/]
+    ];
+    const agentContext = identity(about) || identity(hostMention) || named(/\b(?:claude[ -]code|openclaw)[ -](?:hooks?|plugins?|subagents?)\b/);
+    let extension;
+    const extensionContext = identity(hostMention) || identity(/\b(?:agentic|sub-?agents?|agents?)\b|智能体|子代理/) ||
+      named(/\b(?:claude[ -]code|openclaw)[ -](?:hooks?|plugins?|subagents?)\b/);
+    if (extensionContext) for (const [value, re] of integrations) {
+      const why = artifact(re,'助手扩展形态：'+value);
+      if (why) {form(value,why);extension ||= why;}
+    }
+    type('插件扩展',extension);
+    if (!primary && !building && !skill && target) {
+      form('Agent 工具',target);type('小工具',target);
+    }
+    const infrastructure = [
+      ['记忆与检索', /\b(?:memory (?:layer|system|store|provider|for)|long[ -]term memory|agent[ -]memory|retrieval for)\b|(?:智能体|agent) ?(?:长期)?记忆|长期记忆(?:库|层|系统)/],
+      ['评测与观测', /\b(?:evals?|evaluat(?:e|ion|ing)|observability|benchmarks?|tracing)\b|评(?:测|估)|可观测|链路追踪/],
+      ['执行沙箱', /\bsandbox(?:es|ed)?\b|执行沙箱|隔离执行/]
+    ];
+    let component;
+    if (context) for (const [value, re] of infrastructure) {
+      const why=identity(re,'智能体配套：'+value);
+      if (why) {form(value,why);component ||= why;role(value==='评测与观测'?'开发 Agent':'运行与管理',why);}
+    }
+    if (!primary && !component && !building && !operating && !target) {
+      const body = artifact(/\b(?:ai|autonomous|llm|coding|code|software engineering|browser|personal|research|desktop|computer[ -]use|voice)[ -](?:ai )?agent\b(?![ -](?:tools?|framework|library|agent|platform|benchmark|sdk|runtime|workflow|memory|templates?|examples?))|(?:自主|自治|编码|编程|代码|桌面|研究|个人|通用|浏览器|语音|ai ?)(?:智能体|agent\b)(?!开发|框架|平台|工具|评测|模板)/,'作为智能体执行任务') || topics(/(?:^|;)(?:coding-agent|autonomous-agent)(?=;)/,'智能体成品主题，推测');
+      type('AI Agent',body);
+    }
+    if (!primary && (component || operating)) type('平台系统',identity(/\bplatform\b|平台|系统/,'智能体配套平台'));
+    const forAgent=skill || server || extension || rule || (!manager && target) || (prompt && agentContext);
+    if (forAgent) role('给 Agent 用',forAgent);
+    if (primary || context || agentContext) hosts();
+    return primary;
   }
 
   const fields = [
@@ -300,7 +455,7 @@
     const hosted = full(host);
     const command = main(/命令行|终端(?:工具|程序|应用)|\b(?:cli|command[ -]line|terminal[ -](?:app|tool)|tui)\b/) || full(/\b(?:cli usage|command[ -]line interface)\b/);
     const api = full(/(?:提供|启动|运行|部署) ?(?:rest(?:ful)? ?)?api\b|\bapi ?(?:服务|后端|网关)|\b(?:(?:rest(?:ful)?|http|graphql|web)[ -]api|api[ -](?:service|server|gateway|backend|endpoint)|exposes? an? api)\b(?! (?:client|wrapper|library|sdk))/);
-    const server = hosted || api || main(/服务端|服务器端|后端服务|\b(?:server[ -]side|backend service|web server|server application)\b/);
+    const server = hosted || api || main(/(?<!mcp )(?<!mcp)服务端|服务器端|后端服务|\b(?:server[ -]side|backend service|web server|server application)\b/);
     add('platform', '浏览器', extension || web);
     add('platform', '服务器', server);
     add('run', '浏览器插件', extension);
@@ -361,7 +516,7 @@
     const isDev = devType(kind) || kind === '底座';
     const forKind = `由项目类型“${kind}”推测`;
     const sample = e.main(template);
-    if (isDev || kind === '插件扩展' || kind === 'AI 模型') add('use', '集成使用', forKind);
+    if (isDev || ['插件扩展','AI 模型','Agent Skill','MCP 服务','提示词与规则'].includes(kind)) add('use', '集成使用', forKind);
     if (isDev) add('entry', '面向开发者', forKind);
     if (kind === '知识教程' || kind === 'AI 模型') add('use', '学习研究', forKind);
     if (kind === '数据资源' || kind === 'AI 模型') add('use', '获取资源', forKind);
@@ -463,7 +618,7 @@
       const why = full(re);
       if (why) add('theme', label, '专题线索：' + why);
     }
-    const stars = proof.stars ?? x.stars;
+    const stars = proof.stars ?? (x.starsUnknown ? null : x.stars);
     const usage = tags.use.length || (tags.run.length && /使用(?:方法|说明)|\b(?:usage|how to use|getting started)\b/.test(e.readme));
     if (Number.isSafeInteger(stars) && stars >= 0 && stars < 1000 &&
         tags.stage.some(s => s === '成长' || s === '成熟') && usage && e.readme.length > 160) {
@@ -580,6 +735,7 @@
       developer ? ['kind','field','audience','api','dependencies','docs','language','stage','update','license','use'] :
       ['kind','use','field','platform','run','entry','installation','price','account','offline','cost','release','stage'];
     if (service) priority.splice(3,0,'gpu','server','model','key');
+    priority.splice(1,0,...['form','agent','client'].filter(k=>tags[k].length || conflicts[k] || denials[k]));
     const installers = tags.use.includes('下载就用') ? tags.platform.filter(os=>signals['installer'+os]) : [];
     return {shape,heading,weak,facts,priority,installers,outline:e.headings.slice(0,8)};
   }
@@ -606,25 +762,46 @@
     function add(key, option, reason) {
       if (!reason || Object.hasOwn(edits, key) || reasons[key][option] ||
           (['stage','remix','kind'].includes(key) && tags[key].length)) return;
+      // A verified cached count outranks the weaker singular/plural in a card.
+      if (key==='form' && (option==='单项 Skill' || option==='Skill 合集') &&
+          (tags.form.includes('单项 Skill') || tags.form.includes('Skill 合集'))) return;
       tags[key].push(option);
       reasons[key][option] = reason;
     }
     function deny(key, option, reason) {
       if (reason && !Object.hasOwn(edits,key)) (denials[key] ??= {})[option] = reason;
     }
+    if (Object.hasOwn(edits,'form') && tags.form.some(v=>v==='单项 Skill' || v==='Skill 合集') && !tags.form.includes('Skill')) {
+      tags.form.push('Skill');reasons.form.Skill='你在这台设备上的修正';
+    }
     const e = evidence(x, proof);
     const signals = scan(e,proof);
     // Summaries contain enum claims only. Newly observed contradictions must
     // still veto cached positives; no public signal overrides a local edit.
-    for (const claim of proof.cached ? list(proof.claims,170) : []) {
+    const cached=proof.cached ? list(proof.claims,170) : [];
+    const refused=e.direct(/\b(?:not (?:an? )?|(?:no|without|(?:do|does) not (?:include|provide|ship)|doesn't (?:include|provide|ship)) (?:any )?)(?:agent |claude (?:code )?|codex )?skills?\b|(?:不提供|不是|不含|不包含|没有|未提供) ?(?:agent ?|智能体)?(?:skills?\b|技能)/,'资料明确否认提供技能');
+    if (refused) for (const value of ['Skill','单项 Skill','Skill 合集']) deny('form',value,refused);
+    const skillBlocked=Object.hasOwn(edits,'form') ? !tags.form.includes('Skill') :
+      !!refused || cached.some(c=>Array.isArray(c) && c[0]==='form' && c[1]==='Skill' && c[3]===true);
+    const cachedSkill=cached.find(c=>Array.isArray(c) && c[0]==='form' && c[1]==='Skill' && !c[3] && typeof c[2]==='string');
+    for (const claim of cached) {
       if (!Array.isArray(claim)) continue;
       const [k,v,source,negative] = claim;
       if (!Object.hasOwn(defs,k) || !defs[k].options.includes(v) || typeof source!=='string') continue;
       if (k === 'stage' && proof.archived === true && v !== '已归档') continue;
+      if (skillBlocked && !negative && (v==='Agent Skill' || v==='Skill' || v==='单项 Skill' || v==='Skill 合集' ||
+          (cachedSkill && v==='给 Agent 用'))) continue;
       (negative ? deny : add)(k,v,source);
     }
-    classify(e, add);
+    const primary=agentTraits(e,proof,add,deny,skillBlocked,cachedSkill?.[2].includes('核验目录'));
+    classify(e, add, primary);
     const kind = tags.kind[0];
+    if (kind==='AI Agent') add('agent','Agent 本体','由项目类型“AI Agent”推测');
+    if (kind==='Agent Skill' || tags.form.includes('Skill')) {
+      add('form','Skill','由项目类型“Agent Skill”推测');
+      add('agent','给 Agent 用','按技能形态推测');
+    }
+    if (tags.agent.length || tags.form.some(v=>v!=='工作流')) add('field','人工智能','按 Agent 用途或 AI 交付形态推测');
     domains(x, e, kind, add);
     execution(e, proof, kind, tags, add, deny, signals);
     conditions(e, kind, add, deny);

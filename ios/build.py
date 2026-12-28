@@ -32,7 +32,7 @@ icons=lambda names: {'CFBundlePrimaryIcon':{'CFBundleIconFiles':names}}
 orientations=['UIInterfaceOrientationPortrait','UIInterfaceOrientationLandscapeLeft','UIInterfaceOrientationLandscapeRight']
 manifest=dict(CFBundleName='XiaoGitPlus',CFBundleDisplayName='小Git书',CFBundleExecutable='XiaoGitPlus',
     CFBundleIdentifier='io.github.duanju9.XiaoGitPlus',CFBundleDevelopmentRegion='zh_CN',CFBundleInfoDictionaryVersion='6.0',
-    CFBundleVersion='28',CFBundleShortVersionString=version,CFBundlePackageType='APPL',
+    CFBundleVersion='29',CFBundleShortVersionString=version,CFBundlePackageType='APPL',
     CFBundleSupportedPlatforms=['iPhoneOS'],MinimumOSVersion='16.4',LSRequiresIPhoneOS=True,
     UIDeviceFamily=[1,2],UIRequiredDeviceCapabilities=['arm64'],UIUserInterfaceStyle='Light',
     UILaunchScreen={},CFBundleIcons=icons(['Icon60']),UISupportedInterfaceOrientations=orientations,

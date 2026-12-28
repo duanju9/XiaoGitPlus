@@ -142,6 +142,47 @@ try {
   for (const bad of ['不要安卓工具','github_pat_example','token fake','https://bad.invalid/','blockedword']) assert.throws(() => h.plan({},bad));
   assert.throws(() => h.plan({private:['note']}));
 
+  // Use real public descriptions: a directory/manager can name the same
+  // client and topic as a collection without providing an actual Skill.
+  const bundle = card('bundle','A collection of agent skills for Codex. Translation helpers.');
+  const single = card('single','A single Claude Code skill for transcription.');
+  const links = card('links','A curated list of agent skills for Codex.');
+  const manager = card('manager','An agent skills manager for Codex.');
+  const samples = [bundle,single,links,manager];
+  const packNeed = '给 Codex 用的技能合集';
+  const agentCases = [
+    ['Agent Skills',[bundle,single]], ['找点 Skill',[bundle,single]], ['找技能包',[bundle]],
+    ['Claude Code 的 Skills',[single]], [packNeed,[bundle]],
+    ['给智能体用的工具',[bundle,single]], ['Skill 索引',[links]], ['Skill 管理',[manager]]
+  ];
+  for (const [need,want] of agentCases) {
+    const plan = h.plan({},need), parts = w.xgitAssistant.intent(need,w.xgitKnowledge.search,lens.defs);
+    assert.deepEqual(plan,h.plan({},parts),need);
+    assert.deepEqual(ids(samples.filter(x => h.match(x,plan).group === 'matched')),ids(want),need+' '+JSON.stringify(plan));
+    assert.ok(plan.suggestions.some(s => s.startsWith('topic:')),need);
+  }
+  assert.equal(h.match(bundle,h.plan({},packNeed+' 翻译')).group,'matched');
+  assert.equal(h.match(bundle,h.plan({},packNeed+' personal-note')).group,'missing');
+  assert.notEqual(h.match(bundle,h.plan({client:['Claude Code']},packNeed)).group,'matched');
+  assert.notEqual(h.match(single,h.plan({form:['Skill 合集']},'Agent Skills')).group,'matched');
+  assert.deepEqual(Array.from(h.plan({},'MCP server/客户端').clauses[0].values),['MCP 服务端','MCP 客户端']);
+  for (const need of ['不要 Codex Skills','MCP server/other','Codex skills github_pat_fake','Agent Skills blockedword'])
+    assert.throws(() => h.plan({},need));
+  for (const axis of ['kind','agent','form','client']) {
+    const options = lens.defs[axis].options;
+    for (const label of axis === 'kind' ? options.slice(-5) : options) {
+      const plan = h.plan({[axis]:[label]});
+      assert.ok(plan.suggestions.some(s => /^topic:[a-z\d-]+$/.test(s)),axis+':'+label);
+    }
+  }
+  for (const client of lens.defs.client.options) {
+    const plan = h.plan({client:[client],form:['Skill']},'personal-note');
+    assert.equal(plan.suggestions[0],client.toLowerCase()+' skills');
+    assert.ok(plan.suggestions.includes('topic:'+client.toLowerCase().replaceAll(' ','-')+'-skills'));
+    assert.ok(plan.suggestions.includes('topic:agent-skills'));
+    assert.doesNotMatch(JSON.stringify(plan.suggestions),/personal-note/);
+  }
+
   // Previews never send raw intent, arbitrary keywords from history or private
   // text, and a typed edit cannot silently retain the previous hard filters.
   h.extend({stage:['已归档']}); change('公开搜索词','topic:android');
@@ -195,6 +236,16 @@ try {
     assert.equal(calls.length,before+1); assert.equal(new URL(calls.at(-1).path,'https://fake.invalid').searchParams.get('q'),preview);
     assert.deepEqual(rows('matched'),expected); assert.equal(external.length,3); h.close();
   }
+  const beforeSkills = calls.length;
+  h.extend({},w.xgitAssistant.intent(packNeed+' personal-note',w.xgitKnowledge.search,lens.defs));
+  assert.equal(wordField().value,'codex skills collection');
+  assert.match($('.xgh-plan').textContent,/personal-note/);
+  assert.doesNotMatch(view().querySelector('code').textContent,/personal-note/);
+  change('本机解析需求',packNeed); click('parse'); click('suggest',view(),'topic:codex-skills');
+  assert.equal(calls.length,beforeSkills); assert.equal(external.length,3);
+  await submit(samples); assert.deepEqual(rows('matched'),[bundle.id]);
+  assert.equal(calls.length,beforeSkills+1); assert.equal(calls.at(-1).path,'/search?page=1&sort=best&q=topic%3Acodex-skills');
+  assert.equal(w.localStorage.length,0); h.close();
   h.extend({kind:['小工具']}); change('候选范围','new7'); change('核验预算','0');
   await submit([{...free,createdAt:zero.createdAt},card('missingdate','小工具'),card('ancestor','小工具',{createdAt:'2008-02-01T00:00:00Z'})]);
   assert.deepEqual(rows('matched'),[free.id]); assert.deepEqual(rows('missing'),['sample/missingdate']); assert.deepEqual(rows('failed'),['sample/ancestor']);
@@ -253,6 +304,16 @@ try {
   click('hints',settings,'隐藏推荐理由'); assert.equal(h.hint(other),''); assert.equal(h.showHints(),false);
   click('vote',detail,'少看'); assert.ok(h.adjust(other)<0); click('undo',detail); assert.equal(h.adjust(one),0);
   change('分类推荐偏好','platform:Android',settings); click('vote',settings,'多看'); assert.ok(h.adjust(free)>0); assert.equal(h.adjust(ios),0);
+  h.controls(detail,bundle);
+  for (const option of ['kind:Agent Skill','agent:给 Agent 用','form:Skill 合集','client:Codex']) {
+    change('分类推荐偏好',option,detail); click('vote',detail,'多看');
+    assert.ok(h.adjust(bundle)>0,option); assert.equal(h.adjust(framework),0,option);
+    const restored = create(opts);
+    assert.equal(restored.adjust(bundle),h.adjust(bundle)); assert.ok(restored.adjust(free)>0,'keep prior Android vote');
+    assert.doesNotMatch(w.localStorage.getItem(key),/sample|personal-note|Translation/);
+    click('undo',detail); assert.equal(h.adjust(bundle),0);
+  }
+  h.controls(detail,one);
   click('mode',settings,'暂停分类推荐'); assert.equal(h.adjust(free),0); assert.ok(detail.querySelector('details').hidden);
   click('mode',settings,'结合互动'); click('vote',detail,'不作依据'); assert.equal(h.adjust(one),0);
   click('reset',settings); click('confirm-reset',settings); assert.equal(w.localStorage.getItem(key),null); assert.ok(h.adjust(one)>0);
@@ -296,7 +357,7 @@ try {
   assert.equal(signed.length,2); assert.equal(external.length,5); assert.deepEqual(errors,[]);
   w.localStorage.setItem(key,bad); w.localStorage.setItem('xgit','legacy'); stopped = true; h.clear();
   assert.equal(w.localStorage.getItem(key),null); assert.equal(w.localStorage.getItem('xgit'),'legacy');
-  console.log('PASS: discovery dates and dedupe, 4 strict intents, preview, budgets, signed and public checks, cancellation, quota, ranking, feedback and privacy');
+  console.log('PASS: discovery, strict intents, real Skill classification, client/topic previews, budgets, checks, cancellation, quota, local preferences and privacy');
 } finally { w.close(); }
 
 if (process.env.XG_HORIZON_BROWSER === '1') {

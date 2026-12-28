@@ -4,15 +4,15 @@
 
 XiaoGitPlus is an open-source GitHub reader for Android and Windows. The experimental iOS / iPadOS build requires signing and has not been tested on Apple hardware.
 
-## [2.1.1 下载](https://github.com/duanju9/XiaoGitPlus/releases/tag/v2.1.1)
+## [2.2.0 下载](https://github.com/duanju9/XiaoGitPlus/releases/tag/v2.2.0)
 
 | 选择平台 | 使用方式 |
 | --- | --- |
-| **[Android 8.0+ · APK](https://github.com/duanju9/XiaoGitPlus/releases/download/v2.1.1/XiaoGit-2.1.1.apk)** | 版本码 28，沿用原签名。先备份，同签名旧版可尝试覆盖升级。不要为解决冲突而卸载；不能直接覆盖降级。建议更新系统 WebView。 |
-| **[Windows 10 / 11 x64 · 便携 ZIP](https://github.com/duanju9/XiaoGitPlus/releases/download/v2.1.1/XiaoGit-2.1.1-Windows-x64.zip)** | 退出旧版，右键「全部解压」到新文件夹，双击 `XiaoGit.exe`。无需 Node.js，不要只复制 EXE。 |
-| **[iPhone / iPad · Xcode 工程](https://github.com/duanju9/XiaoGitPlus/releases/download/v2.1.1/XiaoGitPlus-2.1.1-Xcode.zip)** | iOS / iPadOS 16.4+ 开发测试版。按[签名指南](ios/README.md)在 Mac 上编译安装。另有[未签名 IPA](https://github.com/duanju9/XiaoGitPlus/releases/download/v2.1.1/XiaoGitPlus-2.1.1-iOS-unsigned.ipa)，**不能直接安装**。 |
+| **[Android 8.0+ · APK](https://github.com/duanju9/XiaoGitPlus/releases/download/v2.2.0/XiaoGit-2.2.0.apk)** | 版本码 29，沿用原签名。先备份，同签名旧版可尝试覆盖升级。不要为解决冲突而卸载；不能直接覆盖降级。建议更新系统 WebView。 |
+| **[Windows 10 / 11 x64 · 便携 ZIP](https://github.com/duanju9/XiaoGitPlus/releases/download/v2.2.0/XiaoGit-2.2.0-Windows-x64.zip)** | 退出旧版，右键「全部解压」到新文件夹，双击 `XiaoGit.exe`。无需 Node.js，不要只复制 EXE。 |
+| **[iPhone / iPad · Xcode 工程](https://github.com/duanju9/XiaoGitPlus/releases/download/v2.2.0/XiaoGitPlus-2.2.0-Xcode.zip)** | iOS / iPadOS 16.4+ 开发测试版。按[签名指南](ios/README.md)在 Mac 上编译安装。另有[未签名 IPA](https://github.com/duanju9/XiaoGitPlus/releases/download/v2.2.0/XiaoGitPlus-2.2.0-iOS-unsigned.ipa)，**不能直接安装**。 |
 
-[SHA-256 校验值](https://github.com/duanju9/XiaoGitPlus/releases/download/v2.1.1/SHA256SUMS.txt) · [全部版本](https://github.com/duanju9/XiaoGitPlus/releases) · [Windows 构建与使用](desktop/README.md) · [Android 构建](android/README.md) · [反馈问题](https://github.com/duanju9/XiaoGitPlus/issues)。Windows 版未做代码签名，请核对校验值，不要关闭系统防护。
+[SHA-256 校验值](https://github.com/duanju9/XiaoGitPlus/releases/download/v2.2.0/SHA256SUMS.txt) · [全部版本](https://github.com/duanju9/XiaoGitPlus/releases) · [Windows 构建与使用](desktop/README.md) · [Android 构建](android/README.md) · [反馈问题](https://github.com/duanju9/XiaoGitPlus/issues)。Windows 版未做代码签名，请核对校验值，不要关闭系统防护。
 
 > **认准仓库 `duanju9/XiaoGitPlus`。** 本项目由 [duanju9](https://github.com/duanju9) 基于 [bigww41/xiaogit](https://github.com/bigww41/xiaogit) 独立维护，保留原项目提交历史和 [MIT 许可](LICENSE)，不是上游官方发行版。感谢原作者 bigww41！
 >
@@ -20,11 +20,24 @@ XiaoGitPlus is an open-source GitHub reader for Android and Windows. The experim
 
 **[九张功能图与推广文案](docs/media/README.md)** · [九图打包下载](https://github.com/duanju9/XiaoGitPlus/releases/download/v1.1.13-ios.1/XiaoGitPlus-1.1.13-Media.zip) · [历史七图备份](https://github.com/duanju9/XiaoGitPlus/releases/download/v1.1.13-ios.1/XiaoGitPlus-1.1.6-Posters.zip)
 
-## 2.1.1 有什么变化？
+## 2.2.0：找技能、给 Agent 加工具，还是开发 Agent？
+
+| 你想做什么 | 可以这样找 | 随包示例 |
+| --- | --- | --- |
+| 给某个助手找技能 | 发现 → Skill，再选适配助手，或问「给 Codex 用的技能合集」 | `openai/skills` |
+| 给现有 Agent 增加能力 | 发现 → 给 Agent 用；可再选 MCP 服务端、Agent 工具等 | `github/github-mcp-server`、`vercel-labs/agent-browser` |
+| 自己构建 Agent | 助手里查「开发 Agent 的框架」 | `openai/openai-agents-python` |
+| 直接找一个 Agent | 筛选「Agent 本体」 | `openai/codex` |
+
+- **分清项目形态**：单项技能、合集和数量未明的技能都可通过 Skill 找到；纯索引、管理器和教程不会当作技能包。筛选新增 AI 形态、Agent 用途及 10 种适配助手，可以组合使用。
+- **查看依据**：点卡片标签可核对或修正分类。单仓「资料核验」可勾选「同时检查 Skill 文件」，额外读取一次默认分支目录树。只根据文件名推测，不取技能正文、不执行脚本，不能证明兼容或安全。
+- **找更多**：先匹配本机已载入的项目；点「去 GitHub 找更多」，确认公开检索词后再联网。详见[使用示例与判断边界](android/README.md#如何按需求找项目)。
+
+### 搜索与版本比较（2.1.1 起）
 
 - **找准仓库**：搜索框支持 `owner/repo`、GitHub 链接和中文名称。核对作者后可保存本机别名；粘贴指定分支或文件链接时会核对版本和路径。
 - **比较维护版**：在「分支与维护版」分页查看分支、Fork 和上游，按变更文件、章节和提交比较。可固定分支或锁定一次提交，分别保留对应的离线文档和进度。
-- **按需求发现**：手机双列卡片与底部导航、新项目频道、11 维筛选和项目关系。助手先在本机查找；按需求扩搜前可预览检索词。资料核验不调用付费模型。
+- **按需求发现**：手机双列卡片与底部导航、新项目频道、14 维筛选和项目关系。资料核验不调用付费模型。
 - **登录后使用账号额度**：设置 → GitHub 账号可确认「GitHub 官方 API · 已登录」。搜索、比较、阅读和资料核验遇到限流或授权错误不会改走匿名，也不擅自换版本。账号仍有额度限制，搜索与普通读取分开计额。
 
 ## 可以做什么？
@@ -45,7 +58,7 @@ XiaoGitPlus is an open-source GitHub reader for Android and Windows. The experim
 | :---: | :---: |
 | <img src="docs/ios/home.png" width="258" alt="iOS 包内的发现页"> | <img src="docs/ios/bilingual.png" width="258" alt="React 说明中英对照"> |
 
-上图是旧版在 Linux WebKit 的页面预览，并非 iPhone 实机截图。2.1.1 使用 Chromium 检查打包页面、离线模型与图表渲染，账号、热榜和 AI 流式响应使用模拟数据。未验证 Apple 签名、真机启动和原生网络请求。
+上图是旧版在 Linux WebKit 的页面预览，并非 iPhone 实机截图。2.2.0 使用 Chromium 检查打包页面、离线模型与图表渲染，账号、热榜和 AI 流式响应使用模拟数据。未验证 Apple 签名、真机启动和原生网络请求。
 
 测试版可选用个人访问令牌连接 GitHub，仅在本次会话保留凭据。暂不支持设备码登录、Gist 同步或外链翻译，外部链接由系统打开。详见 [iOS 功能与限制](ios/README.md)。
 
@@ -73,7 +86,7 @@ XiaoGitPlus is an open-source GitHub reader for Android and Windows. The experim
 
 基础 JSON 备份和 Markdown 导出是明文。跨设备请使用「设置 → 跨设备 · 加密迁移」，自选资料并先预览，冲突保留接收端记录。离线进度单独迁移，不包含原文。手动迁移与下文的 Gist 同步相互独立。
 
-**升级说明**：已用历史打包页面模拟逐版及直接升级，包括 Android 2.0.0 预览版和 2.1.0 本地测试版升级至 2.1.1。模拟测试不等于系统覆盖安装。基础备份不包含离线正文、登录凭据或全部个人资料，请按需另行保留。
+**升级说明**：已用历史打包页面模拟逐版及直接升级，包括 Android 2.1.1 直升 2.2.0。模拟测试不等于系统覆盖安装。基础备份不包含离线正文、登录凭据或全部个人资料，请按需另行保留。
 
 [使用与构建](android/README.md) · [分阶段更新记录](android/CHANGELOG-local.md) · [数据与隐私](NOTICE.md)
 

@@ -86,6 +86,33 @@
     return {releases: versions, assets: [...files]};
   }
 
+  // Optional, single-repository check. Names are hints, not executable
+  // material: never follow a blob URL or retain paths, SHAs or instructions.
+  function skillTree(data, id) {
+    if (!visible(data) || (data.full_name !== undefined && !same(data.full_name,id)) ||
+        !Array.isArray(data.tree) || data.tree.length > 12000 ||
+        typeof data.truncated !== 'boolean') invalid();
+    const paths = new Set(), clients = new Set();
+    const hosts = new Map([['.claude','Claude Code'],['.codex','Codex'],['.cursor','Cursor'],
+      ['.gemini','Gemini CLI'],['.opencode','OpenCode'],['.windsurf','Windsurf'],['.cline','Cline']]);
+    let root = false;
+    for (const row of data.tree) {
+      if (!visible(row)) invalid();
+      if (row.type !== 'blob' || !['100644','100755'].includes(row.mode) ||
+          !Number.isSafeInteger(row.size) || row.size <= 0 || typeof row.path !== 'string' ||
+          row.path.length > 512 || !/(?:^|\/)SKILL\.md$/.test(row.path)) continue;
+      const dirs = row.path.split('/').slice(0,-1);
+      if (dirs.length > 12 || dirs.some(dir => !label(dir) ||
+        /^(?:\.git|tests?|__tests__|fixtures?|__fixtures__|mocks?|testdata|docs?|examples?|samples?|templates?|demos?|dist|node_modules|vendor|third[_-]party)$/i.test(dir))) continue;
+      if (dirs.length > 1 && !dirs.slice(0,-1).includes('skills')) continue;
+      paths.add(row.path);
+      if (dirs.length < 2 || dirs[0] === 'skills') root = true;
+      const mapped = dirs[1] === 'skills' && hosts.get(dirs[0]);
+      if (mapped) clients.add(mapped);
+    }
+    return {skillTree:{count:paths.size, truncated:data.truncated, root, clients:[...clients]}};
+  }
+
   // Do not follow redirects, pagination, links in the document or URLs in JSON.
   async function request(run, path, limit, project) {
     current(run);
@@ -166,7 +193,7 @@
     }
   }
 
-  async function inspect(id, {signal, allowed, onRequest, onQuota, repoId, includeReadme=true, includeReleases=true} = {}) {
+  async function inspect(id, {signal, allowed, onRequest, onQuota, repoId, includeReadme=true, includeReleases=true, includeTree=false} = {}) {
     const run = {id, signal, allowed, onRequest, onQuota, epoch: globalThis.xgitAccount?.epoch?.(), deadline: Date.now() + 20_000, limited: false};
     if (!validId(id)) throw new Notice('仓库名无效，请核对所属者和仓库名。');
     current(run);
@@ -177,6 +204,7 @@
     // release page says nothing about older pages or unpublished builds.
     for (const [name, path, limit, project, include] of [
       ['项目说明', '/readme', 320_000, readme, includeReadme],
+      ['技能文件目录', '/git/trees/HEAD?recursive=1', 2_000_000, skillTree, includeTree === true],
       ['版本列表', '/releases?per_page=30', 2_000_000, releases, includeReleases]
     ]) {
       current(run);

@@ -528,5 +528,69 @@
     ],
     "imgs": [],
     "branch": "master"
+  },
+  {
+    "id": "anthropics/skills",
+    "cat": "AI",
+    "title": "用现成的 Skill 处理文档与表格",
+    "desc": "A collection of Agent Skills for Claude Code, including document and spreadsheet tasks.",
+    "zh": "Anthropic 的 Claude Code 技能合集，包含文档、表格等任务示例。",
+    "stars": 0, "starsUnknown": true, "topics": [], "imgs": [], "branch": "main"
+  },
+  {
+    "id": "openai/skills",
+    "cat": "AI",
+    "title": "给 Codex 增加可复用的任务步骤",
+    "desc": "A collection of Agent Skills for Codex.",
+    "zh": "OpenAI 维护的 Codex 技能合集，每项技能面向一类具体任务。",
+    "stars": 0, "starsUnknown": true, "topics": [], "imgs": [], "branch": "main"
+  },
+  {
+    "id": "vercel-labs/agent-skills",
+    "cat": "AI",
+    "title": "让编程助手按前端规范检查代码",
+    "desc": "A collection of Agent Skills for frontend development and web design review.",
+    "zh": "Vercel Labs 的智能体技能合集，涵盖前端开发与网页设计检查。",
+    "stars": 0, "starsUnknown": true, "topics": [], "imgs": [], "branch": "main"
+  },
+  {
+    "id": "travisvn/awesome-claude-skills",
+    "cat": "AI",
+    "title": "按任务查找 Claude 技能与参考资料",
+    "desc": "A curated list of Claude skills, links and learning resources.",
+    "zh": "社区整理的 Claude 技能索引。按链接逐项查看原仓库、许可与适用范围。",
+    "stars": 0, "starsUnknown": true, "topics": [], "imgs": [], "branch": "main"
+  },
+  {
+    "id": "github/github-mcp-server",
+    "cat": "AI",
+    "title": "让助手通过 MCP 查询 GitHub 仓库",
+    "desc": "GitHub's MCP server for working with repositories, issues and pull requests.",
+    "zh": "GitHub 的 MCP 服务端，让助手在授权范围内操作仓库、议题和拉取请求。",
+    "stars": 0, "starsUnknown": true, "topics": [], "imgs": [], "branch": "main"
+  },
+  {
+    "id": "vercel-labs/agent-browser",
+    "cat": "AI",
+    "title": "给 Agent 调用的浏览器命令行工具",
+    "desc": "A browser automation CLI for AI agents.",
+    "zh": "供智能体调用的浏览器自动化工具，通过命令行查看和操作网页。",
+    "stars": 0, "starsUnknown": true, "topics": [], "imgs": [], "branch": "main"
+  },
+  {
+    "id": "openai/openai-agents-python",
+    "cat": "AI",
+    "title": "用 Python 开发自己的智能体",
+    "desc": "A Python SDK for building AI agents, with tools, handoffs and tracing.",
+    "zh": "用于开发智能体的 Python SDK，支持工具调用、任务交接与链路追踪。",
+    "stars": 0, "starsUnknown": true, "lang": "Python", "topics": [], "imgs": [], "branch": "main"
+  },
+  {
+    "id": "openai/codex",
+    "cat": "AI",
+    "title": "在终端里使用 Codex 编程智能体",
+    "desc": "A coding agent that runs in your terminal.",
+    "zh": "在终端中阅读代码、修改文件和运行任务的编程智能体。",
+    "stars": 0, "starsUnknown": true, "topics": [], "imgs": [], "branch": "main"
   }
 ]

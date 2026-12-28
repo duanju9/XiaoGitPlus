@@ -9,10 +9,11 @@
   const visible = () => typeof document === 'undefined' || !document.hidden;
   const epoch = () => globalThis.xgitAccount?.epoch?.();
   const aborted = () => Object.assign(Error('已停止核验。'),{name:'AbortError'});
-  const origins = ['核验元数据','README','核验正式版附件','核验发布记录','规则推测','弱推测'];
+  const origins = ['核验元数据','README','核验正式版附件','核验发布记录','规则推测','弱推测','核验目录 · 按 SKILL.md 推测'];
   const spdx = ['', 'MIT','Apache-2.0','GPL-2.0','GPL-2.0-only','GPL-3.0','GPL-3.0-only','GPL-3.0-or-later',
     'AGPL-3.0','AGPL-3.0-only','MPL-2.0','BSD-2-Clause','BSD-3-Clause','Unlicense','CC0-1.0','CC-BY-4.0','ISC'];
   function origin(source) {
+    if (source.includes('核验目录')) return 6;
     if (/弱推测/.test(source)) return 5;
     if (/推测|本地编辑判断/.test(source)) return 4;
     if (source.includes('README')) return 1;
@@ -148,7 +149,8 @@
       return {enabled,readOnly:readOnly || !storage,warning,count:rows.size,active:!!active,automatic,left,
         limited:restricted,restriction,quota,reset:blockedUntil || reset, progress:active?.progress || last};
     }
-    function preview(items,{priority=[],basic=false,single=false,auto=false,refresh=false}={}) {
+    function preview(items,{priority=[],basic=false,single=false,auto=false,refresh=false,includeTree=false}={}) {
+      const tree = includeTree === true && single === true && !auto && !basic && items?.length === 1;
       const ordered = [], seen = new Set(), names = new Set(), entries=[];
       const ids = new Map();
       for (const x of items || []) if (safe(x)) ids.set(x.id.toLowerCase(),x);
@@ -171,9 +173,9 @@
         ready++;
         if (entries.length>=Math.min(maxBatch,auto?left:maxBatch)) continue;
         entries.push(Object.freeze({id:x.id,repoId:number(x.repoId),basic:light}));
-        requests+=light?2:3;
+        requests+=tree?4:light?2:3;
       }
-      const plan=Object.freeze({entries:Object.freeze(entries),ready,skipped,requests,single,auto,epoch:epoch()});
+      const plan=Object.freeze({entries:Object.freeze(entries),ready,skipped,requests,single,auto,tree,epoch:epoch()});
       issued.add(plan); return plan;
     }
     function stop(disable=true) {
@@ -236,6 +238,7 @@
           const allowedNow=()=>current() && safe(x) && !controller.signal.aborted;
           try {
             const info=await probe.inspect(x.id,{signal:controller.signal,repoId:x.repoId,allowed:allowedNow,
+              includeTree:plan.tree,
               includeReleases:!x.basic && (plan.single || (data=>window.xgitAtlas.infer(x,data).shape!=='资料')),
               onRequest(){
                 if (!allowedNow() || limited() || progress.requests>=plan.requests) return false;
@@ -278,11 +281,11 @@
       })();
       notify(); return job.promise;
     }
-    async function inspect(x,{signal}={}) {
+    async function inspect(x,{signal,includeTree=false}={}) {
       // A portrait opened during a batch reuses its request instead of
       // creating a third lane. A cancelled consumer cannot repopulate it.
-      const same=active?.plan.entries.find(e=>e.id.toLowerCase()===x.id.toLowerCase());
-      const answer=await (same ? active.promise : start(preview([x],{single:true}),{signal}));
+      const same=active && active.plan.tree === includeTree && active.plan.entries.find(e=>e.id.toLowerCase()===x.id.toLowerCase());
+      const answer=await (same ? active.promise : start(preview([x],{single:true,includeTree}),{signal}));
       if (signal?.aborted || !foreground() || !safe(x) || answer.cancelled) throw aborted();
       if (!answer.results.some(r=>r.id.toLowerCase()===x.id.toLowerCase() && r.status!=='未取到资料'))
         throw Error('未能完成核验，请稍后再试。');

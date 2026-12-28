@@ -83,7 +83,11 @@ try{
     assert.match(await p.innerText('#xgitVersions'),/cross\/sample/);
     await click('[data-version=close]');await click(small?'[data-xgc=back]':'[data-act=clearSearch]');
     await click(small?'[data-xgc=filter]':'#atlasBar [data-atlas=filters]');
-    assert.equal(await p.locator('#atlasFilters [data-axis]').count(),11);
+    assert.equal(await p.locator('#atlasFilters [data-axis]').count(),14);
+    assert.ok(await p.evaluate(()=>{
+      const {tags}=xgitAtlas.infer({desc:'A collection of Agent Skills for Codex.'});
+      return tags.form.includes('Skill 合集') && tags.client.includes('Codex') && tags.agent.includes('给 Agent 用');
+    }));
     await click('#atlasFilters [data-atlas=option][data-choice="小工具"]');await click('[data-atlas=apply]');
     await click('#feed [data-atlas=portrait]');await click('#atlasPortrait [data-atlas=relations]');
     assert.ok(await p.evaluate(()=>!!(window.xgitAtlas&&window.xgitLens&&window.xgitProbe&&window.xgitRelations&&window.xgitAtlasView)));

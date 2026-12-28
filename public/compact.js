@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const narrow = '(max-width:800px), (max-width:960px) and (max-height:500px)';
-  const kinds = ['小工具','大工具','框架','编程语言','底座'];
+  const kinds = ['小工具','Skill','给 Agent 用','MCP 服务','AI Agent','大工具','框架','编程语言','底座'];
   const $ = s => document.querySelector(s);
   const el = (tag,cls,...nodes) => {
     const n = document.createElement(tag);
@@ -361,7 +361,7 @@
         const row=el('div','xgc-grid',offer('new','新项目',()=>opts.newest()));
         for (const k of kinds) row.append(offer('category',k,()=>opts.setKind(k)));
         row.append(offer('filters','多维筛选',filter));
-        content.append(el('strong','','按项目类型'),row,el('strong','','主题与自定义频道'));
+        content.append(el('strong','','按类型与用途'),row,el('strong','','主题与自定义频道'));
         borrow(content,$('#top .tabs'));
         content.append(el('small','','用 ＋ 新建频道。选择自定义频道后，可以编辑规则或删除它。'));
       } else {

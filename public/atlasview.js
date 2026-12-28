@@ -15,10 +15,17 @@
   const isolate = node => {
     for (const type of ['click','keydown','wheel','touchstart','touchmove','touchend']) node.addEventListener(type,e=>e.stopPropagation());
   };
-  const order = ['kind','use','entry','platform','run','cost','theme','field','audience','stage','remix'];
-  const shortTitle = {kind:'类型',use:'用途',entry:'门槛',platform:'平台',run:'运行',cost:'成本',theme:'专题',field:'领域',audience:'人群',stage:'成熟度',remix:'改造'};
+  const aiAxes = ['form','agent','client'];
+  const aiQuick = [['form','Skill'],['agent','给 Agent 用']];
+  const skillParts = ['单项 Skill','Skill 合集'];
+  const shownForms = values => values.some(v=>skillParts.includes(v)) ? values.filter(v=>v!=='Skill') : values;
+  const order = ['kind',...aiAxes,'use','entry','platform','run','cost','theme','field','audience','stage','remix'];
+  const shortTitle = {kind:'类型',form:'AI 形态',agent:'Agent 用途',client:'适配助手',use:'用途',entry:'门槛',platform:'平台',run:'运行',cost:'成本',theme:'专题',field:'领域',audience:'人群',stage:'成熟度',remix:'改造'};
   const hints = {
-    kind:'看项目本身的用途，不把它使用的语言当成项目类型。大、小工具按功能范围划分。',
+    kind:'按项目的主要用途分类，不按实现语言分类。大、小工具按功能范围划分。不限主类型找技能，请选「AI 形态 → Skill」。',
+    form:'Skill 是助手完成任务用的技能包，包括单项、合集和数量未说明的技能。纯索引只列链接，管理器用于安装或整理，都不算 Skill。',
+    agent:'给 Agent 用：给现有助手加技能或工具。开发 Agent：用框架等搭建助手。Agent 本体：项目本身就是助手。',
+    client:'按项目资料中的适配线索筛选，不代表已安装、实测兼容或通过安全审查。使用前请核对版本、脚本和权限。',
     use:'下载、在线体验、部署和集成是不同路径，不代表当前设备一定能运行。',
     entry:'从安装包和说明推测准备工作；不同功能可能有不同门槛。',
     platform:'目标设备和运行环境。浏览器能访问不代表手机可本地安装。',
@@ -40,7 +47,13 @@
     let values = query[k] || [];
     if (values.includes(v)) values = values.filter(item => item !== v);
     else if (exclusive || reserved.includes(v)) values = [v];
-    else values = [...values.filter(item => !reserved.includes(item)),v];
+    else {
+      values = values.filter(item => !reserved.includes(item));
+      // The umbrella and its subtypes would swallow each other in an OR filter.
+      if (k==='form' && v==='Skill') values = values.filter(item=>!skillParts.includes(item));
+      if (k==='form' && skillParts.includes(v)) values = values.filter(item=>item!=='Skill');
+      values.push(v);
+    }
     if (values.length) query[k] = values;
     else delete query[k];
   }
@@ -129,7 +142,7 @@
       const quick = box('xgv-scroll');
       function toggle(k,v) { choose(query,k,v); change(); }
       if (!n) {
-        for (const [k,v] of [['kind','小工具'],['kind','大工具'],['kind','框架'],['kind','编程语言'],['kind','底座'],
+        for (const [k,v] of [...aiQuick,['kind','小工具'],['kind','大工具'],['kind','框架'],['kind','编程语言'],['kind','底座'],
           ['entry','开箱即用'],['theme','开源平替'],['theme','冷门宝藏'],['theme','隐私优先'],['theme','自建服务']]) {
           quick.append(action('quick',v,()=>toggle(k,v)));
         }
@@ -139,7 +152,14 @@
           const chip = action('remove',label+' ×',()=>toggle(k,v)); chip.setAttribute('aria-label','移除'+label); quick.append(chip);
         }
       }
-      bar.replaceChildren(box('xgv-line',opener,quick));
+      const line=box('xgv-line',opener,quick);
+      // A small bundled sample is not the whole catalog. Hand the selected
+      // facets (not repository names) to a local preview; never auto-search.
+      if (extend && n && (aiAxes.some(k=>query[k]?.length) || query.kind?.some(v=>['Agent Skill','AI Agent','MCP 服务'].includes(v)))) {
+        const more=action('expand-results','去 GitHub 找更多',()=>extend(filters(query)));
+        more.setAttribute('aria-haspopup','dialog');line.append(more);
+      }
+      bar.replaceChildren(line);
       if (n) {
         const report = box('xgv-note',small(`本机命中 ${results.length} / 已载入 ${items.length}`),action('reset','清空筛选',()=>{query={};change();}));
         report.setAttribute('aria-live','polite'); bar.append(report);
@@ -161,7 +181,8 @@
       const {view,body,live} = shell('多维筛选','atlasFilters');
       let draft = filters(initial), axis = order.find(k=>draft[k]) || 'kind';
       const nav = box('xgv-nav'), pane = box('xgv-pane');
-      const caption = small('');
+      nav.setAttribute('role','group'); nav.setAttribute('aria-label','筛选维度');
+      const caption = small(''); caption.setAttribute('aria-live','polite');
       const summary = box('xgv-scroll xgv-selected');
       const apply = action('apply','应用',()=>{ if (!live()) return; close(); setFilters(draft); },'primary');
       const resetButton = action('clear','重置',()=>{draft={}; update();});
@@ -175,9 +196,9 @@
         const b = action('axis',defs[k].label,()=>{ axis=k; pane.scrollTop=0; update(); });
         b.dataset.axis = k; nav.append(b);
       }
-      function update() {
+      function update(focusChoice) {
         if (!live()) return;
-        const previous = pane.scrollTop, focused = document.activeElement?.dataset?.choice;
+        const previous = pane.scrollTop, focused = focusChoice || document.activeElement?.dataset?.choice;
         const label = defs[axis].label;
         for (const b of nav.children) {
           const k = b.dataset.axis; pressed(b,axis===k);
@@ -189,7 +210,20 @@
         const candidates = subset(pool,other);
         const mode = axis==='cost' ? '多选需同时满足' : '组内任选，跨组同时满足';
         const list = box('xgv-choices'); list.setAttribute('role','group'); list.setAttribute('aria-label',label);
-        pane.replaceChildren(bold(label),small(mode),list,small(hints[axis]));
+        pane.replaceChildren(bold(label),small(mode));
+        if (axis==='kind') {
+          const jumps=box('xgv-jumps');
+          for (const [k,v] of aiQuick) {
+            const b=action('shortcut',v,()=>{
+              if (!draft[k]?.includes(v)) choose(draft,k,v);
+              axis=k; pane.scrollTop=0; update(v);
+            });
+            b.dataset.target=k; b.setAttribute('aria-label',`按${defs[k].label}筛选：${v}`); jumps.append(b);
+          }
+          pane.append(jumps);
+        }
+        if (aiAxes.includes(axis)) pane.append(small(hints[axis]),list);
+        else pane.append(list,small(hints[axis]));
         const counts = new Map();
         for (const x of candidates) {
           const r=lens.describe(x), tags=[...r.tags[axis]];
@@ -203,6 +237,7 @@
         for (const v of [...defs[axis].options,unknown,na,conflict]) {
           const b=action('option',display(v),()=>{choose(draft,axis,v);update();});
           b.dataset.choice=v; b.setAttribute('aria-label',`${label}：${display(v)}`);
+          b.setAttribute('aria-description',`本机命中 ${counts.get(v)||0} 个项目`);
           b.append(el('span','',String(counts.get(v)||0))); pressed(b,draft[axis]?.includes(v)); list.append(b);
           if (v===focused) b.focus({preventScroll:true});
         }
@@ -222,10 +257,23 @@
     }
     function card(x,full=false) {
       const {tags,heading,weak} = lens.describe(x);
-      const tagsSeen = [heading, tags.stage.includes('已归档')?'已归档':tags.platform[0],
-        !weak && tags.field[0], !weak && tags.entry[0], !weak && tags.use[0]].filter(Boolean).slice(0,2);
-      const b=action('portrait','',()=>portrait(x),'xgv-chips'+(full?' xgv-full':''));
+      const archived=tags.stage.includes('已归档') && '已归档', ai=aiAxes.some(k=>tags[k].length);
+      let labels=[heading,archived || tags.platform[0],!weak && tags.field[0],!weak && tags.entry[0],!weak && tags.use[0]];
+      if (ai) {
+        // A specific form is more useful than repeating “Agent Skill / Skill”.
+        // Prefer the matching assistant in a multi-client repository.
+        const selected=(k,values=tags[k])=>query[k]?.find(v=>values.includes(v));
+        const forms=shownForms(tags.form);
+        const form=selected('form',forms) || forms.find(v=>v==='Skill' || skillParts.includes(v)) || forms[0];
+        const role=selected('agent') || tags.agent[0], client=selected('client') || tags.client[0];
+        const primary=form || (role==='Agent 本体' ? role : heading || role || client);
+        const duplicate=(form==='Skill 索引' && role==='学习与索引') || (form==='Skill 管理' && role==='运行与管理');
+        labels=[primary,archived,client,!duplicate && role];
+      }
+      const tagsSeen=[...new Set(labels.filter(Boolean))].slice(0,ai && full ? 3 : 2);
+      const b=action('portrait','',()=>portrait(x),'xgv-chips'+(ai?' xgv-ai':'')+(full?' xgv-full':''));
       b.setAttribute('aria-label',`${x.id} 分类与关系：${tagsSeen.join('、')}`);
+      b.setAttribute('aria-haspopup','dialog');
       b.title='查看分类依据与项目关系';
       if (!full && !tagsSeen.length) b.hidden=true;
       if (full) b.append(bold('分类与关系'));
@@ -269,9 +317,14 @@
         if (reading) tools.append(action('read','阅读仓库 ↗',()=>go('read',id),'primary'));
         tools.append(action('inspect','核验公开资料',()=>nav('sources')),action('edit','修正分类',()=>edit('kind')),
           action('versions','分支与维护版',()=>go('versions',id)));
-        body.append(box('xgv-banner',small(`${source}${user?' · 含本机修正':''}。点标签行查看来源与时间，分类不代表实测。`),tools));
+        const caution=aiAxes.some(k=>tags[k].length)?'分类不代表已安装、兼容或安全。':'分类不代表实测。';
+        body.append(box('xgv-banner',small(`${source}${user?' · 含本机修正':''}。点标签行查看来源与时间。${caution}`),tools));
         const title={资料:'阅读线索',开发:'开发与集成','平台与 AI':'使用与部署',硬件:'硬件与环境',应用:'使用条件',未定:'已知线索'}[result.shape];
         const first=box('xgv-group',bold(title)), more=box('xgv-group'), missing=box('xgv-group');
+        if (!tags.form.includes('Skill')) {
+          if (tags.form.includes('Skill 索引')) first.append(small('索引是查找技能的目录，不代表本仓库提供技能包。请到链接指向的仓库核对。'));
+          else if (tags.form.includes('Skill 管理')) first.append(small('管理工具不等于技能包。请核对它会安装哪些技能、需要哪些权限。'));
+        }
         function sourceLine(label,source) {
           return box('xgv-reason',bold(label+' · '+source.status),small(source.source),
             small((/核验|README|缓存|发布/.test(source.source)?'核验时间':'本次判断')+' · '+date(source.at)));
@@ -291,8 +344,10 @@
           }
           const values=tags[k], corrected=!!user && Object.hasOwn(user,k), clash=conflicts[k];
           const excluded=Object.keys(result.denials[k] || {}).filter(v=>!clash?.[v]);
+          if (aiAxes.includes(k) && !values.length && !corrected && !clash && !excluded.length) continue;
           const label=reading && k==='field'?'内容主题':reading && k==='audience'?'适合读者':defs[k].label;
-          const value=k==='kind' && result.weak?result.heading:values.map(v=>v==='本地离线' && !tags.cost.includes('完全离线')?'本地运行线索':v).join(' · ');
+          const shown=k==='form'?shownForms(values):values;
+          const value=k==='kind' && result.weak?result.heading:shown.map(v=>v==='本地离线' && !tags.cost.includes('完全离线')?'本地运行线索':v).join(' · ');
           const summary=el('summary','',small(label),el('span',value?'':'xgv-dim',
             !applicable[k]?na:[value,clash&&conflict].filter(Boolean).join(' · ') || (excluded.length?'已排除：'+excluded.join('、'):'未说明')));
           const line=el('details','',summary); line.dataset.dimension=k;
@@ -341,7 +396,11 @@
           const b=action('manual',display(v),()=>{
             if (v===unknown) selection=[];
             else if (lens.single.includes(k)) selection=[v];
-            else selection=selection.includes(v)?selection.filter(a=>a!==v):[...selection,v];
+            else if (selection.includes(v)) {
+              selection=selection.filter(a=>a!==v && !(k==='form' && v==='Skill' && skillParts.includes(a)));
+            } else if (k==='form' && skillParts.includes(v)) {
+              selection=[...new Set([...selection.filter(a=>!skillParts.includes(a)),'Skill',v])];
+            } else selection.push(v);
             renderValues();
           }); b.dataset.choice=v; options.append(b);
         }
@@ -352,11 +411,12 @@
           try { lens.save(id,next,initial); } catch(e) { alert.textContent=e.message; return; }
           ctx.dirty=true; tab='overview'; warning=clear?'已恢复本项自动判断。':'已保存本机修正，关闭后更新筛选结果。';paint();
         }
-        const facts=automatic.tags[k].map(v=>`${v}：${automatic.reasons[k][v]}`);
+        const values=k==='form'?shownForms(automatic.tags[k]):automatic.tags[k];
+        const facts=values.map(v=>`${v}：${automatic.reasons[k][v]}`);
+        const mode=lens.single.includes(k)?'此项单选。':k==='form'?'可多选。选单项或合集会同时选中 Skill，取消 Skill 也会清除这两项。':'此项可多选。';
         body.replaceChildren(box('xgv-edit-title',bold('修正项目画像'),action('cancel-edit','取消',()=>nav('overview'))),
           small('修正仅存本机，优先于自动判断。开启个性化后可用于本机排序，不进入备份、同步或模型请求。切换维度前请保存。'),
-          select,small('自动判断：'+(facts.join('\n')||'未说明')),options,
-          small(hints[k]+(lens.single.includes(k)?' 此项单选。':' 此项可多选。')),alert);
+          select,small('自动判断：'+(facts.join('\n')||'未说明')),small(hints[k]+mode),options,alert);
         const save=action('save-edit','保存本项',()=>commit(),'primary');
         const actions=box('xg-actions',save); if (manual[k]) actions.append(action('undo','恢复自动判断',()=>commit(true)));
         body.append(actions);
@@ -401,16 +461,21 @@
       function sources(info) {
         const id=x.id;
         const status=enrich?.state();
-        const message=small('确认后读取公开仓库信息、README 和最近一页发布（最多 30 条，排除预发布与草稿），最多 3 次请求。'+extra()+
+        const message=small('确认后读取公开仓库信息、README 和最近一页发布（最多 30 条，排除预发布与草稿），常规核验最多 3 次请求。'+extra()+
           '不调用模型，不下载附件。原文仅本次页面内使用，最多保留 16 仓。'+
           (status?.enabled?'已开启结构缓存，结论保留 72 小时。':'不跨会话保存结论。')+'\n'+(status?quotaText(status):channel()));
+        const tree=el('input',''); tree.type='checkbox'; tree.dataset.atlas='include-tree';
+        const optIn=el('label','xgv-tree',tree,'同时检查 Skill 文件');
+        const treeHint=small('仅查默认分支文件名，不下载 Skill 文件内容，不执行代码。勾选后合计最多 4 次资料请求，不含账号额外核验。');
+        treeHint.id='atlasTreeHint'; tree.setAttribute('aria-describedby',treeHint.id);
         const start=action('probe',info?'重新核验':'确认联网核验',async()=>{
           if (!live() || ctx.controller || !allowed(id)) return;
           const token=ctx.controller=new AbortController();
+          const request={signal:token.signal,includeTree:tree.checked};
           const cancel=action('stop','停止核验',()=>{token.abort();ctx.controller=null;warning='已停止核验。';paint();});
-          body.replaceChildren(message,box('xg-actions',bold('正在核验公开资料…'),cancel));
+          body.replaceChildren(message,box('xg-actions',bold(request.includeTree?'正在核验公开资料和 Skill 文件名…':'正在核验公开资料…'),cancel));
           try {
-            const data=enrich ? await enrich.inspect(x,{signal:token.signal}) : await window.xgitProbe.inspect(id,{signal:token.signal,allowed});
+            const data=enrich ? await enrich.inspect(x,request) : await window.xgitProbe.inspect(id,{...request,allowed});
             if (!live() || ctx.controller!==token || !allowed(id)) return;
             if (!enrich) lens.remember(id,data);
             ctx.dirty=true;
@@ -423,6 +488,7 @@
           }
         },'primary');
         start.disabled=!!status?.limited || !window.xgitProbe;
+        tree.disabled=start.disabled;
         const actions=box('xg-actions',start);
         if (info) actions.append(action('discard','忘记本次资料',()=>{
           try { if (enrich) enrich.drop(id); else lens.remember(id); ctx.dirty=true; warning='已移除本项目的核验资料和缓存。'; }
@@ -430,11 +496,17 @@
           paint();
         }));
         if (enrich) actions.append(action('manage','批量补全与缓存',()=>manage()));
-        body.append(box('xgv-banner',message,actions));
+        body.append(box('xgv-banner',message,optIn,treeHint,actions));
         if (info) {
           for (const w of info.warnings || []) body.append(small(w));
           if (info.cached) body.append(small('这是上次结构缓存，不是最新数据。未保存原文或附件名；核验后可查看完整线索。'));
           const records=box('xgv-group',bold('GitHub · '+date(info.checked)));
+          if (info.skillTree) {
+            const {count,truncated}=info.skillTree;
+            const line=box('xgv-fact',small('SKILL.md'),`${truncated?'至少 ':''}${count} 份`);
+            line.dataset.atlas='skill-tree';
+            records.append(line,small((truncated?'文件列表不完整。':'')+(count?'':'未找到文件不代表没有技能。')+'文件名不能证明技能兼容或安全。'));
+          }
           for (const [name,value] of [['状态',info.archived===true?'已归档':info.archived===false?'未归档':null],['建库',info.created?.slice(0,10)],
             ['最近推送',info.pushed?.slice(0,10)],['实现语言',info.lang],['许可证',info.license],['项目说明',info.readme?'已读 README，按前段内容判断':null],
             ['近期正式版',info.releases?info.releases.length+' 条':info.releaseAt?.slice(0,10)]]) if (value) records.append(box('xgv-fact',small(name),value));

@@ -85,11 +85,53 @@
     图片:'image', 视频:'video', 音乐:'music', 知识库:'knowledge base', 笔记:'notes', 大模型:'llm',
     adobe:'adobe', photoshop:'photoshop', illustrator:'illustrator', acrobat:'acrobat'
   }));
-  const examples = ['安卓可直接安装且免费免注册的小工具','适合 AI 改造且优先中文文档的成品','旧电脑上的本地 AI','Adobe 软件开源替代品'];
+  // Public spelling, GitHub topic, and (when different) the term to use
+  // beside a client. Slugs and combinations come only from these tables.
+  const clientTopics = new Map(Object.entries({
+    'Claude Code':'claude-code', Codex:'codex', Cursor:'cursor', 'GitHub Copilot':'github-copilot',
+    'Gemini CLI':'gemini-cli', OpenCode:'opencode', OpenClaw:'openclaw', Windsurf:'windsurf',
+    Cline:'cline', 'Claude Desktop':'claude-desktop'
+  }));
+  const agentSeeds = new Map(Object.entries({
+    'Agent Skill':['agent skills','agent-skills','skills'], 'MCP 服务':['mcp server','mcp-server'],
+    'AI Agent':['ai agent','ai-agent'], 提示词与规则:['ai prompts','prompt-engineering','prompts'],
+    自动化工作流:['workflow automation','workflow-automation'],
+    '给 Agent 用':['agent tools','agent-tools','tools'], '开发 Agent':['agent framework','agent-framework'],
+    'Agent 本体':['ai agents','ai-agents'], 运行与管理:['agent runtime','agent-runtime'], 学习与索引:['awesome agents','awesome-agents'],
+    Skill:['agent skills','agent-skills','skills'], '单项 Skill':['agent skill','agent-skills','skill'],
+    'Skill 合集':['agent skills collection','agent-skills','skills collection'],
+    'Skill 索引':['awesome agent skills','awesome-agent-skills','awesome skills'],
+    'Skill 管理':['agent skills manager','skill-manager','skills manager'],
+    'MCP 服务端':['mcp server','mcp-server'], 'MCP 客户端':['mcp client','mcp-client'], 'MCP SDK':['mcp sdk','mcp-sdk'],
+    'Agent 工具':['agent tools','agent-tools','tools'], 'Agent 插件':['agent plugins','agent-plugins','plugins'],
+    子代理:['subagents','subagents'], Hooks:['agent hooks','agent-hooks','hooks'],
+    提示词:['ai prompts','prompts','prompts'], 指令规则:['agents.md','agents-md','rules'],
+    工作流:['agent workflow','agentic-workflow','workflow'], '框架与 SDK':['agent framework','agent-framework'],
+    记忆与检索:['agent memory','agent-memory'], 评测与观测:['agent evaluation','agent-evaluation'], 执行沙箱:['agent sandbox','agent-sandbox']
+  }));
+  function agentQueries(filters) {
+    const clients = (filters.client || []).map(v => clientTopics.get(v)).filter(Boolean);
+    const seeds = ['form','kind','agent'].flatMap(k => filters[k] || []).map(v => agentSeeds.get(v)).filter(Boolean);
+    const out = [];
+    for (const slug of clients) {
+      const name = slug.replaceAll('-',' ');
+      if (!seeds.length) out.push(name);
+      for (const [phrase,,short] of seeds.slice(0,2)) out.push(name+' '+(short || phrase));
+      if (seeds.some(([,topic]) => topic === 'agent-skills')) out.push('topic:'+slug+'-skills');
+      out.push('topic:'+slug);
+    }
+    for (const [phrase,topic] of seeds) out.push(phrase,'topic:'+topic);
+    if (filters.agent?.includes('给 Agent 用')) out.push('topic:agent-skills','topic:mcp-server');
+    return [...new Set(out)].slice(0,6);
+  }
+  const examples = ['给 Codex 用的技能合集','Claude Code 的 Skills','开发 Agent 的框架','安卓可直接安装且免费免注册的小工具','适合 AI 改造且优先中文文档的成品','旧电脑上的本地 AI','Adobe 软件开源替代品'];
   function suggestions(plan) {
     const has = s => plan.clauses.some(c => c.values.includes(s));
     const words = plan.keywords.map(k => seeds.get(k)).filter(Boolean);
-    const all = [];
+    const filters = {};
+    for (const c of plan.clauses) (filters[c.key] ??= []).push(...c.values);
+    const all = agentQueries(filters);
+    if (all.length && words.length) all.unshift(all[0]+' '+words[0]);
     if (has('开源平替') && plan.keywords.includes('adobe')) all.push('adobe alternative', 'photoshop alternative', 'illustrator alternative');
     if (has('AI 改造')) all.push('vibe coding template', 'ai template', 'topic:vibe-coding');
     if (has('老设备复活') && has('人工智能')) all.push('local ai', 'llm cpu', 'topic:local-llm');
@@ -156,7 +198,8 @@
     for (const [k, arr] of Object.entries(query)) add(k,arr);
     let parts = terms, docs = '';
     if (typeof terms === 'string') {
-      const text = terms.normalize('NFKC').trim().replace(/并且|同时|且/g,' ');
+      const raw = terms.normalize('NFKC').trim();
+      const text = (defs.form && window.xgitAssistant?.normalizeNeed ? window.xgitAssistant.normalizeNeed(raw) : raw).replace(/并且|同时|且/g,' ');
       if (text.length > 120 || sensitive.test(text.replace(/(?:无需|不用|免)(?:填写|使用|提供)?\s*(?:api\s*)?密钥/gi,'')) || /:/.test(text) || blocked(text))
         throw Error('请只填写简短的公开需求，不要输入链接、账号、密钥或私密内容。');
       const search = window.xgitKnowledge?.search, parse = window.xgitAssistant?.intent;
@@ -255,7 +298,7 @@
 
   // Class preferences are not topics. Only vocabulary IDs and choices are
   // persisted, never repository identities, inferred votes or rendered reasons.
-  const axes = ['kind','field','platform','use','run','entry','theme','cost'];
+  const axes = ['kind','field','platform','use','run','entry','theme','cost','agent','form','client'];
   const defaults = () => ({v:1, mode:'auto', explore:6, hints:true, votes:[]});
   const token = (k,v) => k + ':' + v;
   function ranking({lens,storage,readOnly,personal,stopped,profile,negative,toast,changed}, visible) {
@@ -881,5 +924,5 @@
       settings:rank.settings,controls:rank.controls,invalidate:rank.invalidate,
       clear() { dialog.clear(); rank.clear(); }};
   }
-  window.xgitHorizon = Object.freeze({create,key});
+  window.xgitHorizon = Object.freeze({create,key,agentQueries});
 })();

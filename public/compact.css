@@ -200,11 +200,16 @@ body.xgc-ready>dialog#xgcSheet {
     margin:0; padding:6px 8px; align-items:end; flex-wrap:nowrap; background:none;
   }
   #feed .xgc-card .cover>.xgv-chips:is([hidden],:not(:has(span:not(.xgv-chevron)))),
-  #feed .xgc-card .cover>.xgv-chips :is(.xgv-chevron,span:nth-of-type(n+2)) {display:none;}
+  #feed .xgc-card .cover>.xgv-chips .xgv-chevron,
+  #feed .xgc-card .cover>.xgv-chips:not(.xgv-ai) span:nth-of-type(n+2) {display:none;}
   #feed .xgc-card .cover>.xgv-chips span {
     background:#fffffff0; color:#20304a; font-size:max(10.5px,.68rem); line-height:1.35; font-weight:650;
     border-radius:5px; padding:3px 6px; text-align:left; overflow-wrap:anywhere;
   }
+  #feed .xgc-card .cover>.xgv-chips.xgv-ai {flex-wrap:wrap; align-content:end; gap:3px; padding-inline:6px;}
+  #feed .xgc-card .cover>.xgv-chips.xgv-ai span {padding-inline:5px;}
+  #feed .xgc-card .cover>.xgv-chips.xgv-ai .xgv-kind {background:#e5fcf4; color:#075d53;}
+  #feed .xgc-card .cover>.xgv-chips:focus-visible {outline-offset:-3px;}
   #feed .xgc-card [data-xgc=actions] {display:flex; height:44px; width:44px; flex:none; padding:0; color:var(--xgc-dim);}
   #feed .xgc-card .cover>[data-xgc=actions] {position:absolute; right:0; top:0; z-index:2; background:none;}
   #feed .xgc-card .cover>[data-xgc=actions] svg {width:25px; height:25px; padding:3px; border-radius:20px; background:#ffffffdb; color:#17243e;}

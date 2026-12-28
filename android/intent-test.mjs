@@ -12,13 +12,16 @@ w.fetch=(...args)=>{network.push(args);throw Error('Unexpected request');};
 w.XGitBridge={request:(...args)=>network.push(args)};
 w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
 w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'));};
-for(const file of ['knowledge.js','assistant.js']){
+for(const file of ['knowledge.js','assistant.js','finder.js','horizon.js']){
   runInContext(readFileSync(new URL('../public/'+file,import.meta.url),'utf8'),dom.getInternalVMContext(),{filename:file});
 }
 
 const defs={
-  kind:{label:'项目类型',options:['小工具','模板成品','框架']},
-  field:{label:'应用领域',options:['人工智能','效率']},
+  kind:{label:'项目类型',options:['小工具','模板成品','框架','Agent Skill','MCP 服务','AI Agent','提示词与规则','自动化工作流']},
+  agent:{label:'Agent 用途',options:['给 Agent 用','开发 Agent','Agent 本体','运行与管理','学习与索引']},
+  form:{label:'AI 形态',options:['Skill','单项 Skill','Skill 合集','Skill 索引','Skill 管理','MCP 服务端','MCP 客户端','MCP SDK','Agent 工具','Agent 插件','子代理','Hooks','提示词','指令规则','工作流','框架与 SDK','记忆与检索','评测与观测','执行沙箱']},
+  client:{label:'适配助手',options:['Claude Code','Codex','Cursor','GitHub Copilot','Gemini CLI','OpenCode','OpenClaw','Windsurf','Cline','Claude Desktop']},
+  field:{label:'应用领域',options:['人工智能','效率','游戏','生活']},
   use:{label:'用途',options:['下载就用','部署使用']},
   platform:{label:'目标平台',options:['Android','iOS','Windows','Linux']},
   run:{label:'运行方式',options:['本地离线','Docker']},
@@ -55,6 +58,19 @@ add('pdf','Adobe Acrobat alternative',{theme:['开源平替']});
 add('word','Office alternative',{theme:['开源平替']});
 add('plugin','Adobe plugin',{});
 add('infra','Container',{platform:['Linux'],run:['Docker'],stage:['成熟']});
+const target={agent:['给 Agent 用']};
+add('single','One helper',{...target,kind:['Agent Skill'],form:['Skill','单项 Skill'],client:['Claude Code']});
+add('pack','Translation helpers',{...target,kind:['Agent Skill'],form:['Skill','Skill 合集'],client:['Codex'],cost:['免费','无需注册']});
+add('embedded','Optional helper',{...target,kind:['小工具'],form:['Skill'],client:['Codex']});
+add('links','Agent Skills directory',{kind:['数据资源'],agent:['学习与索引'],form:['Skill 索引']});
+add('manage','Agent Skills manager',{kind:['小工具'],agent:['运行与管理'],form:['Skill 管理']});
+add('mcp','Connector',{...target,kind:['MCP 服务'],form:['MCP 服务端']});
+add('client','Connector client',{form:['MCP 客户端']});
+add('builder','Dev kit',{kind:['框架'],agent:['开发 Agent'],form:['框架与 SDK']});
+add('body','Autonomous assistant',{kind:['AI Agent'],agent:['Agent 本体']});
+add('instructions','Conventions',{form:['指令规则']});
+add('prompts','Templates',{form:['提示词']});
+add('sub','Helper',{form:['子代理']});
 const lens={
   defs,
   describe(project){
@@ -69,7 +85,8 @@ const lens={
 const base={search:w.xgitKnowledge.search,stopped:()=>false,allowed:id=>id!=='team/muted',
   snapshot:()=>({cards,saved:['team/plain','team/player','team/muted'],daily:[],notes:['local/unknown'],trials:[],reports:[],subs:[]}),
   run:(...args)=>actions.push(args)};
-const assistant=w.xgitAssistant.create({...base,lens});
+const extensions=[];
+const assistant=w.xgitAssistant.create({...base,lens,extend:parts=>extensions.push(parts)});
 const view=()=>d.querySelector('#xgit-assistant');
 const buttons=action=>[...view().querySelectorAll(`[data-assist="${action}"]`)];
 function click(action,part=''){
@@ -121,7 +138,45 @@ try {
   find('帮我找之前收藏的音乐工具',['player']);find('帮我找一个音乐工具');
   assert.deepEqual(ids().sort(),['other','player']);
   assert.equal(field('联网搜索词').value,'music');
-  for(const q of ['不要安卓工具','不需要显卡的本地 AI','not free Android tools','without GPU']){
+  const parse=q=>Array.from(w.xgitAssistant.intent(q,base.search,defs),p=>p.key+':'+p.value);
+  for(const axis of ['agent','form','client'])for(const value of defs[axis].options)
+    assert.deepEqual(parse(value),[axis+':'+value],value+' must survive re-parsing its chip');
+  for(const q of ['给 Agent 用的','给智能体用的工具','Find tools for AI agents']){
+    find(q,['single','pack','embedded','mcp']);assert.deepEqual(conditions(),['给 Agent 用']);
+  }
+  for(const q of ['Agent Skills','Skill','agent-skills','SKILL.md','找点 Skill','帮我找点儿Skills']){
+    find(q,['single','pack','embedded']);assert.deepEqual(conditions(),['Skill']);
+  }
+  find('找技能合集',['pack']);find('找技能包',['pack']);find('找技能索引',['links']);find('找技能管理器',['manage']);
+  assert.deepEqual(parse('找点餐 Skill'),['form:Skill','keyword:点餐']);
+  for(const q of ['Claude Code 的 Skills','skills for Claude Code','claude-code-skills']){
+    find(q,['single']);assert.deepEqual(conditions(),['Claude Code','Skill']);
+    assert.match(text(),/分类线索[^。]*单项 Skill/);assert.equal(field('联网搜索词').value,'claude code skills');
+  }
+  for(const q of ['给 Codex 用的技能合集','Codex skill pack','collection of agent skills for Codex','OpenAI Codex CLI skills collection']){
+    find(q,['pack']);assert.deepEqual(conditions(),['Codex','Skill 合集']);
+  }
+  assert.deepEqual(parse('Codex 知识库 Skills'),['client:Codex','form:Skill','keyword:知识库']);
+  assert.deepEqual(parse('管理 Agent Skills'),['form:Skill 管理']);
+  assert.deepEqual(parse('Agent toolkit'),['form:框架与 SDK']);
+  find('Codex Skills 翻译',['pack']);click('condition','翻译');assert.deepEqual(ids(),['pack','embedded']);
+  find('单个 skill',['single']);find('skill索引',['links']);find('awesome-agent-skills',['links']);
+  find('Skill 管理器',['manage']);find('MCP server',['mcp']);find('MCP 客户端',['client']);
+  find('MCP server/客户端',['mcp','client']);find('MCP server/private',[]);assert.match(text(),/公开仓库主页/);
+  for(const q of ['开发 Agent 的框架','frameworks for building AI agents']){
+    find(q,['builder']);assert.deepEqual(conditions(),['开发 Agent','框架与 SDK'].sort());
+  }
+  find('Agent 本体',['body']);find('AGENTS.md',['instructions']);find('提示词',['prompts']);find('sub-agents',['sub']);
+  for(const q of ['技能','生活技能','游戏技能','生活技能合集','游戏里用的技能包','职业技能索引','RPG 角色技能管理器',
+    'life skills','game skills','GitHub Actions 工作流','GitHub Actions workflows','React hooks',
+    'upskill','skillful','webhooks','codexify','CursorPosition','Clineage','AGENTS.mdx','skill.mdx','mcpserverless','Claude Codebase','User-Agent tools','myagent skillsheet'])
+    assert.ok(parse(q).every(p=>!/^(?:agent|form|client):|^kind:(?:Agent Skill|MCP 服务|AI Agent|自动化工作流)/.test(p)),q);
+  find('给 Codex 用的翻译技能合集，免费免注册 personal-note',[]);
+  assert.equal(field('联网搜索词').value,'codex skills collection translation');
+  assert.deepEqual(conditions(),['Codex','Skill 合集','翻译','免费','无需注册','personal-note'].sort());
+  click('extend');assert.deepEqual(Array.from(extensions[0],p=>p.value).sort(),['Codex','Skill 合集','翻译','免费','无需注册','personal-note'].sort());
+  assistant.open();find('personal-note',[]);assert.equal(field('联网搜索词').value,'');
+  for(const q of ['不要安卓工具','不需要显卡的本地 AI','not free Android tools','without GPU','不要给 Agent 用的','no Codex skills']){
     find(q,[]);assert.match(text(),/否定条件/);assert.equal(buttons('condition').length,0);
   }
   find('sk-mocktestkey',[]);assert.match(text(),/敏感/);
@@ -139,5 +194,5 @@ try {
   assert.equal(field('联网搜索词').value,'music');assert.equal(buttons('portrait').length,0);
   assert.deepEqual(conditions(),[]);classic.close();
   assert.equal(w.localStorage.length,0);assert.deepEqual(network,[]);assert.deepEqual(errors,[]);
-  console.log('PASS: local bilingual intent, stacked costs, keyword narrowing, docs hints, chips, classification and explicit handoff');
+  console.log('PASS: local bilingual intent, Agent purposes, Skill forms, assistant clients, stacked costs, keyword narrowing, chips and private handoff');
 } finally {w.close();}

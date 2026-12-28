@@ -11,7 +11,12 @@ const row = (id, tag) => ({id, draft:false, prerelease:false, tag_name:tag, name
   body:'离线说明 <img src=x>', published_at:`2026-01-0${id}T10:00:00Z`, assets:[]});
 const release = (id,version) => ({...row(id,'v'+version),assets:[{name:`XiaoGit-${version}.apk`,size:18223749,
   state:'uploaded',browser_download_url:`https://github.com/duanju9/XiaoGitPlus/releases/download/v${version}/XiaoGit-${version}.apk`}]});
-const appRows = [{...release(5,'3.0.0'),prerelease:true},row(4,'v2.2.0-ios.1'),row(3,'v2.2.0'),release(2,'2.1.20'),release(1,'1.1.9')];
+// Test a newer stable Android build without expiring at the next version bump.
+const channel=readFileSync(build+'/assets/index.html','utf8').match(/name="xgit-android" content="(\d+)\.(\d+)\.(\d+)"/);
+assert.ok(channel,'missing Android version');
+const [major,minor,patch]=channel.slice(1).map(Number);
+const update=`${major}.${minor}.${patch+20}`, noApk=`v${major}.${minor+1}.0`;
+const appRows = [{...release(5,`${major+1}.0.0`),prerelease:true},row(4,noApk+'-ios.1'),row(3,noApk),release(2,update),release(1,'1.1.9')];
 try {
   const p = await browser.newPage({viewport:{width:320,height:720},isMobile:true,hasTouch:true,locale:'zh-CN'});
   const errors=[], calls=[]; let revision = 1, failed = false;
@@ -95,11 +100,12 @@ try {
   await settings(); assert.equal(appCalls(),0);
   assert.equal(await p.isChecked('#androidUpdate input'),false);
   await click('#androidUpdate button');
-  await p.waitForFunction(()=>document.querySelector('#androidUpdate [role=status]').textContent.includes('2.1.20'));
-  assert.equal(await p.locator('#androidUpdate a').getAttribute('href'),'https://github.com/duanju9/XiaoGitPlus/releases/tag/v2.1.20');
+  const expectUpdate=()=>p.waitForFunction(v=>document.querySelector('#androidUpdate [role=status]').textContent.includes(v),update);
+  await expectUpdate();
+  assert.equal(await p.locator('#androidUpdate a').getAttribute('href'),'https://github.com/duanju9/XiaoGitPlus/releases/tag/v'+update);
   assert.equal(await p.locator('#androidUpdate details img').count(),0);
   await p.check('#androidUpdate input'); await p.reload(); await settings();
-  await p.waitForFunction(()=>document.querySelector('#androidUpdate [role=status]').textContent.includes('2.1.20'));
+  await expectUpdate();
   assert.equal(appCalls(),2);
   await p.reload(); await settings(); assert.equal(appCalls(),2);
   assert.equal(await p.isChecked('#androidUpdate input'),true);

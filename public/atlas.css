@@ -7,6 +7,7 @@
 .xgv-scroll::-webkit-scrollbar {display:none;}
 .xgv-bar button,.xgv .xgv-scroll button {flex:none;white-space:nowrap;border-radius:12px;min-height:36px;padding:7px 11px;font-size:13px;}
 .xgv-bar .xgv-open,.xgv-bar [data-atlas=remove] {background:var(--wash);color:var(--jade);}
+.xgv-bar [data-atlas=expand-results] {margin-inline-start:auto;color:var(--xg-accent);font-weight:600;}
 .xgv-bar .xgv-open::before {content:'';width:13px;height:13px;display:block;clip-path:polygon(0 5%,100% 5%,100% 22%,0 22%,0 42%,83% 42%,83% 59%,15% 59%,15% 42%,0 42%,0 79%,67% 79%,67% 96%,33% 96%,33% 79%,0 79%);background:currentColor;}
 .xgv-bar .xgv-note {justify-content:space-between;margin-top:5px;}
 .xgv-bar .xgv-note button {padding:4px;background:transparent;}
@@ -39,6 +40,8 @@ button.xgv-chips[hidden] {display:none!important;}
 .xgv .xgv-brief {font-size:14px;line-height:1.5;margin:0 1px 10px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;}
 .xgv-banner .xg-actions {margin:8px 0 0;}
 .xgv-banner button:not(.primary) {background:var(--xg-bg);}
+.xgv .xgv-tree {display:flex;align-items:center;min-height:44px;margin:8px 0 0;border-top:1px solid var(--xg-line);font-size:14px;font-weight:600;cursor:pointer;}
+.xgv .xgv-tree input {flex:none;width:18px;height:18px;margin:0 8px 0 0;}
 .xgv-group {margin:19px 0 10px;}
 .xgv-group>strong {font-size:15px;display:block;margin-bottom:6px;}
 .xgv-group details {border-bottom:1px solid var(--xg-line);}
@@ -79,14 +82,17 @@ button.xgv-chips[hidden] {display:none!important;}
 .xgv .xgv-split {display:grid;grid-template-columns:clamp(90px,26vw,132px) minmax(0,1fr);padding:0;overflow:hidden;flex:1 1 auto;border-top:1px solid var(--xg-line);}
 .xgv-nav,.xgv-pane {min-width:0;overflow:auto;overscroll-behavior:contain;}
 .xgv-nav {position:relative;padding:5px;background:var(--xg-soft);}
-.xgv .xgv-nav button {display:flex;width:100%;min-height:44px;justify-content:flex-start;align-items:center;gap:2px;padding:8px;font-size:14px;color:var(--xg-muted);border-radius:10px;}
+.xgv .xgv-nav button {display:flex;width:100%;min-height:44px;justify-content:flex-start;align-items:center;gap:2px;padding:8px;font-size:14px;color:var(--xg-muted);border-radius:10px;word-break:keep-all;}
 .xgv-count {margin-left:auto;color:var(--jade);font-size:11px;min-width:16px;background:var(--wash);border-radius:6px;padding:2px 0;text-align:center;}
 .xgv .xgv-nav button[aria-pressed=true] {background:var(--xg-bg);color:var(--jade);}
 .xgv-pane {padding:13px;}
 .xgv-pane small {margin:6px 0;font-size:12px;}
+.xgv-jumps {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:10px;}
+.xgv .xgv-jumps button {background:var(--wash);color:var(--jade);border-radius:10px;gap:4px;padding:7px 4px;font-size:13px;}
+.xgv-jumps button::after {content:'›';font-size:17px;line-height:1;}
 .xgv-choices {margin:12px 0;display:grid;gap:7px;grid-template-columns:repeat(auto-fit,minmax(min(100%,112px),1fr));}
 .xgv-choices button {gap:5px;font-size:14px;min-height:41px;font-weight:500;padding:9px 10px;text-align:left;justify-content:start;border-radius:10px;}
-.xgv-choices span {margin-left:auto;font-size:12px;opacity:.83;}
+.xgv-choices span {flex:none;margin-left:auto;font-size:12px;opacity:.83;}
 .xgv .xgv-choices button[aria-pressed=true] {color:var(--jade);background:var(--wash);border-color:var(--jade);font-weight:650;}
 .xgv-selected {padding:8px 14px;flex:none;border-top:1px solid var(--xg-line);}
 .xgv-foot {justify-content:space-between;flex:none;padding:10px 14px;border-top:1px solid var(--xg-line);}
@@ -103,8 +109,8 @@ button.xgv-chips[hidden] {display:none!important;}
   .xgv button,.xgv .xgv-tabs button,.xgv .xgv-choices button,.xgv .xgv-scroll button,.xgv .xgv-foot button,
   .xgv-bar button,.xgv-bar .xgv-running button,#atlasSettings button,button.xgv-chips {min-height:44px;}
   .xgv .xg-head,.xgv .xgv-foot {padding-block:7px;}
-  .xgv .xgv-split {grid-template-columns:clamp(80px,25vw,110px) minmax(0,1fr);}
-  .xgv .xgv-nav button {padding:7px;}
+  .xgv .xgv-split {grid-template-columns:clamp(94px,27vw,110px) minmax(0,1fr);}
+  .xgv .xgv-nav button {padding:6px;font-size:13px;}
   .xgv .xgv-nav button span {flex:none;}
 }
 @media(max-width:480px){

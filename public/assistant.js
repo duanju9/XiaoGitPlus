@@ -7,6 +7,7 @@
   const states={later:'待试用',trying:'试用中',using:'在用',parked:'已搁置'};
   const sensitive=/\b(?:gh[oprsu]_\w+|github_pat_\w+|sk-[\w-]{8,}|password|api[ _-]?key|secret|token|bearer|authorization)\b|密钥|口令|密码|[\p{Cc}\p{Cf}]/iu;
   const words=new Map(Object.entries({翻译:'translation',安卓:'android',音乐:'music',视频:'video',音频:'audio',图片:'image',本机:'local',离线:'offline',笔记:'notes',语音识别:'speech recognition',大模型:'llm',知识库:'knowledge base',数据库:'database',人工智能:'ai',文档:'docs',阅读:'reader'}));
+  for(const word of [...words.values()])words.set(word,word);
   // Consume compound phrases before single labels (AI 改造 is not the AI field).
   // A missing tag never establishes the opposite claim, e.g. a CPU-only build.
   const costs=[
@@ -51,9 +52,88 @@
       !/(?:无|没|缺|不|未|计划).{0,6}中文|中文文档(?:未|待|暂|缺)|\b(?:no|without|missing|not yet) (?:any )?chinese|\b(?:docs?|documentation) (?:are |is )?(?:not|missing|planned|coming soon)/.test(s));
   }
   const adobe=/\b(?:photoshop|lightroom|illustrator|premiere(?: pro)?|after effects|acrobat|indesign|creative cloud|dreamweaver)\b/;
+  // Only this complete, fixed expression can use a slash as “or”. Do not
+  // relax URL, repo or outbound-query validation for arbitrary input.
+  const normalizeNeed=s=>s.replace(/^ *mcp +(servers?|clients?|服务端|服务器|客户端) *[/／] *(?:mcp *)?(servers?|clients?|服务端|服务器|客户端) *$/i,'mcp $1 或 mcp $2');
+  const agentKinds=['Agent Skill','MCP 服务','AI Agent','提示词与规则','自动化工作流'];
+  const agentWord=String.raw`(?:(?<!user[ -])\b(?:(?:ai|llm|coding)[ -]?)?agents?\b(?!\.\w)|(?:\bai\s*)?智能体)`;
+  const clientNames=new Map([['Codex','(?:openai[ -])?codex(?:[ -]cli)?'],['Cursor','cursor(?:[ -]ide)?'],
+    ['OpenCode','open-?code'],['OpenClaw','open[ -]?claw']]);
+  function agentTerms(rest,defs,add){
+    // Take compounds before the ordinary CLI, plugin, framework, server and
+    // AI rules. Unsupported vocabulary remains a local keyword on old builds.
+    const take=(key,value,re)=>{
+      if(!defs[key]?.options.includes(value))return false;
+      let hit=false;
+      rest=rest.replace(re,()=>{add(key,value);hit=true;return ' ';});
+      return hit;
+    };
+    let client=false;
+    for(const name of defs.client?.options||[]){
+      const word=clientNames.get(name)||lower(name).replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replaceAll(' ','[ -]?');
+      const re=new RegExp(String.raw`(?:给|供|专?为|适配|适用(?:于)?|兼容|面向)?\s*\b${word}\b(?:\s*(?:专用|使用|调用|用)(?=的|\s|$)|-(?=(?:skills?|plugins?|rules?|hooks?)\b))?`,'g');
+      if(take('client',name,re))client=true;
+    }
+    const context=client||new RegExp(agentWord).test(rest);
+    const purpose=(value,pattern)=>take('agent',value,new RegExp(pattern,'g'));
+    purpose('给 Agent 用',String.raw`(?:给|供|让|面向|适合|适用于|专?为|\bfor\s+)\s*${agentWord}(?:\s*(?:使用|调用|用))?|${agentWord}\s*(?:专用|可调用|(?:能|可以)用)`);
+    purpose('开发 Agent',String.raw`(?:开发|构建|搭建|创建|\b(?:build(?:ing)?|develop(?:ing)?|creat(?:e|ing))\s+)\s*${agentWord}|${agentWord}[ -]*(?:开发|\bdevelopment\b)`);
+    purpose('Agent 本体',String.raw`${agentWord}\s*(?:本体|本身|自身)|\bstandalone[ -]+${agentWord}`);
+    // Skill is the shared tag for actual skills, not a synonym for the
+    // single primary kind. Adding it alongside a subtype would broaden OR.
+    const everyday=/(?:生活|游戏|职业|社交|生存|\b(?:life|games?|gaming|soft|social|job|rpg)\b)[ -]*(?:技能|\bskills?\b)|\bskill[ -]trees?\b/.test(rest);
+    if(!everyday){
+      // Unqualified 技能 stays literal. Only a specific artifact name, away
+      // from ordinary life/game contexts, implies the Agent ecosystem.
+      const ordinary=/生活|游戏|职业|职场|求职|社交|生存|角色|英雄|战斗|技能树|\b(?:life|games?|gaming|soft|social|job|rpg)\b/.test(rest);
+      const chinese=context||/\bai\s*技能/.test(rest)?'|技能':ordinary?'':String.raw`|技能(?=\s*(?:合集|集合|套装|包|索引|目录|导航|清单|管理|安装器))`;
+      const skill=String.raw`(?:(?:${agentWord}|\bai\b)[ -]*(?:的\s*)?)?(?:\bskills?(?:\.md)?\b(?!\.\w)${chinese})`;
+      for(const [value,modifier] of [
+        ['Skill 索引',/索引|目录|导航|清单|列表|\b(?:awesome(?:[ -]list)?|lists?|index(?:es)?|director(?:y|ies)|catalog(?:ue)?s?)\b/],
+        ['Skill 管理',/包?管理(?:器|工具)?|安装器|生成器|校验器|市场|商店|\b(?:managers?|management|installers?|manage|managing|generators?|validators?|marketplace|registry)\b/],
+        ['Skill 合集',/合集|集合|套装|\b(?:collections?|bundles?|packs?|sets?|library)\b/],
+        ['单项 Skill',/单项|单个|单一|独立|\b(?:single|individual)\b/]
+      ]){
+        // A trailing 库 can mean a collection; the 库 in 知识库 Skills is a keyword.
+        const suffix=value==='Skill 合集'?'|包合集|包|库':'';
+        take('form',value,new RegExp(String.raw`(?:${modifier.source})[ -]*(?:of\s+)?${skill}|${skill}[ -]*(?:的\s*)?(?:${modifier.source}${suffix})`,'g'));
+      }
+      take('form','Skill',new RegExp(skill,'g'));
+    }
+    purpose('运行与管理',String.raw`(?:运行与管理|运行|管理|部署|\b(?:run|host|manage|deploy|monitor)\s+)\s*${agentWord}|(?:${agentWord}[ -]*)?运行与管理|${agentWord}[ -]*(?:管理|运行时|\b(?:management|runtimes?)\b)`);
+    purpose('学习与索引',String.raw`(?:${agentWord}[ -]*)?学习与索引|学习\s*${agentWord}|${agentWord}[ -]*(?:教程|索引|\btutorials?\b)`);
+    for(const [value,type] of [['MCP 服务端',/服务端|服务器|\bservers?\b/],['MCP 客户端',/客户端|\bclients?\b/],['MCP SDK',/开发包|开发框架|工具包|\b(?:sdks?|frameworks?|library)\b/]])
+      take('form',value,new RegExp(String.raw`\b(?:mcp|model context protocol)\b[ -]*(?:${type.source})`,'g'));
+    take('kind','MCP 服务',/\b(?:mcp|model context protocol)\b(?:\s*服务)?/g);
+    take('kind','提示词与规则',/提示词与规则|\bprompts? and rules?\b/g);
+    const form=(value,re)=>take('form',value,new RegExp(String.raw`(?:(?:${agentWord}|\bai\b)[ -]*(?:的\s*)?)?(?:${re.source})`,'g'));
+    take('form','Agent 工具',new RegExp(String.raw`${agentWord}[ -]*(?:的\s*)?(?:工具(?!包)|\btools?\b)`,'g'));
+    form('子代理',/子代理|子智能体|\bsub[ -]?agents?\b/);
+    form('提示词',/(?:系统)?提示词(?:模板|合集|集合|库)?|\b(?:system )?prompts?(?:[ -](?:templates?|collection|library))?\b/);
+    form('指令规则',/指令规则|\b(?:agents|claude|gemini)\.md\b|\bcopilot-instructions\.md\b|\.cursorrules\b/);
+    form('框架与 SDK',/框架\s*与\s*\bsdk\b/);
+    form('记忆与检索',/记忆与检索/);
+    form('评测与观测',/评测与观测/);
+    form('执行沙箱',/执行沙箱/);
+    if(context){
+      form('Agent 插件',/(?<!浏览器)插件(?:扩展)?|(?<!browser )\b(?:plugins?|extensions?)\b/);
+      form('指令规则',/规则|指令|\b(?:rules?|instructions?)\b/);
+      form('框架与 SDK',/框架|开发包|工具包|\b(?:frameworks?|sdks?|toolkits?)\b/);
+      form('记忆与检索',/记忆|检索|\b(?:memory|retrieval|rag)\b/);
+      form('评测与观测',/评测|观测|\b(?:evals?|evaluation|observability)\b/);
+      form('执行沙箱',/沙箱|\bsandbox(?:es)?\b/);
+    }
+    if(!/\b(?:git|react|web|pre-commit|github[ -]actions?)[ -]hooks?\b/.test(rest))form('Hooks',context?/\bhooks?\b|钩子/:/\bhooks\b/);
+    if(!/\bgithub[ -]actions?\b/.test(rest)){
+      take('kind','自动化工作流',/自动化工作流/g);
+      form('工作流',/工作流|\bworkflows?\b/);
+    }
+    take('kind','AI Agent',/\bai[ -]?agents?\b|(?:\bai\s*)?智能体/g);
+    return rest;
+  }
   function intent(text,search,defs){
     const parts=[];
-    let rest=lower(text).replace(/\s+/g,' ');
+    let rest=normalizeNeed(lower(text)).replace(/\s+/g,' ');
     function add(key,value,prefer=false){
       if(!parts.some(c=>c.key===key&&c.value===value))parts.push({key,value,prefer});
     }
@@ -61,16 +141,19 @@
     for(const [value,re] of costs)take('cost',value,re);
     if(negative.test(rest))return null;
     rest=rest.replace(docsRequest,(_,before,after)=>{add('docs','中文文档',!!(before||after));return ' ';});
+    if(defs.form||defs.agent||defs.client)rest=agentTerms(rest,defs,add);
     for(const rule of phrases)take(...rule);
     // Also accept exact vocabulary from the current classifier, longest first.
     const labels=Object.entries(defs).flatMap(([key,d])=>d.options.map(value=>[key,value]));
     for(const [key,value] of labels.sort((a,b)=>b[1].length-a[1].length)){
+      if(['agent','form','client'].includes(key)||key==='kind'&&agentKinds.includes(value))continue;
       const word=lower(value);if(!rest.includes(word))continue;
       const pattern=word.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
       const exact=/^[a-z]+$/.test(word)?`\\b${pattern}\\b`:word==='数据'?'数据(?!库)':pattern;
       take(key,value,new RegExp(exact,'g'));
     }
     if(parts.some(c=>c.value==='开源平替'))rest=rest.replace(/(?:收费|付费|商业)(?:软件|应用|产品)|\b(?:paid|proprietary|commercial)\b|['’]s\b/g,' ');
+    if(parts.some(c=>c.key==='form'||c.key==='client'||c.key==='agent'))rest=rest.replace(/(?:找|搜|推荐)(?:一?点儿?|些)(?=\s|$)/g,' ');
     rest=rest.replace(/给我|为我|推荐|帮忙|想找|实用|上运行|在(?=\s)|(?<=\s)上|可在|上的|可用|并且|同时|且|\.(?=\s*$)/g,' ')
       .replace(/\b(?:open[- ]source|i['’]m looking for|i would like|find|show|suggest|recommend|please|give|i|want|me|my|some|an?|the|that|which|can|be|is|are|and|or|on|with|for|in|to|of|from|suitable|useful|handy|practical|small|tools?|apps?|applications?|software|products?|projects?|run(?:s|ning)?|works?)\b/g,' ');
     // The original alias engine keeps every remaining term mandatory.
@@ -157,8 +240,10 @@
         const actions=row(button('查看下一步','project',()=>project(p,back)),pick(p));
         if(lens&&p.card){
           const all=tags(p), matched=parts.filter(c=>all[c.key]?.includes(c.value)).map(c=>c.value);
-          const highlights=['kind','platform','field','use','run','theme','cost','stage'].flatMap(k=>all[k]||[]);
-          const values=[...new Set([...matched,...highlights])].slice(0,6);
+          const highlights=['kind','agent','form','client','platform','field','use','run','theme','cost','stage'].flatMap(k=>all[k]||[]);
+          const specific=all.form?.some(v=>v==='单项 Skill' || v==='Skill 合集');
+          const values=[...new Set([...matched,...highlights])].filter(v=>
+            !(specific && (v==='Skill' || v==='Agent Skill')) && !(v==='Agent Skill' && all.form?.includes('Skill'))).slice(0,6);
           if(values.length)box.append(muted('分类线索 · '+values.join(' · ')));
           actions.append(portrait(p));
         }
@@ -190,7 +275,7 @@
       }
       function home(){
         clearResult();
-        if(lens)result.append(muted('试试：免费免注册的安卓小工具，或旧电脑上的本地 AI。'));
+        if(lens)result.append(muted('试试：给 Codex 用的技能合集、免费免注册的安卓小工具，或旧电脑上的本地 AI。'));
         const backlog=data.trials.filter(t=>['later','trying'].includes(t.status)).map(t=>get(t.id)).filter(Boolean);
         const unread=data.subs.reduce((n,s)=>n+s.unread,0);
         const stats=el('div','xga-stats',link(`待跟进 ${backlog.length}`,'trials'),link(`未读 ${unread}`,'inbox'),link(`笔记 ${data.notes.length}`,'notes'));
@@ -230,7 +315,7 @@
           // Direct input is not a search results page.
           input.value='';project(p);return;
         }
-        if(url||/[:/\\@]/.test(text)){status.textContent='请使用 owner/repo 或不含参数的 GitHub 公开仓库主页。';return;}
+        if(url||/[:/\\@]/.test(lens?.defs.form?normalizeNeed(text):text)){status.textContent='请使用 owner/repo 或不含参数的 GitHub 公开仓库主页。';return;}
         if(text.length>120){status.textContent='搜索需求请控制在 120 字以内。';return;}
         if(localHint?.(text))return matches(text,[]);
         const parts=lens?intent(text,search,lens.defs):[];
@@ -288,10 +373,12 @@
           if(docsPart)result.append(muted('中文文档仅看项目简介中的明确线索'+(docsPart.prefer?'，只影响排序。':'，未核验内容。')));
           if(!hits.length)result.append(muted('本机没有同时匹配的项目，尚未联网。可点 × 移除条件再试。'));
         }
-        const query=[...new Set([...(filters.platform||[]).map(lower),...terms.map(t=>words.get(t)||t)])].join(' ')||text;
+        // Unknown terms remain mandatory locally, never prefilled for export.
+        const ai=window.xgitHorizon?.agentQueries?.(filters)[0];
+        const query=[...new Set([...(filters.platform||[]).map(lower),ai,...terms.map(t=>words.get(t))].filter(Boolean))].join(' ');
         status.textContent=`本机匹配 ${hits.length} 个项目 · ${parts.length?'按以下条件':'关键词与常用别名'}`;
         const remote=el('details','xg-card',el('summary','','到 GitHub 搜索更多'),muted('只在确认后将下面的公开搜索词发送到 GitHub。'));
-        const field=el('input','');field.type='text';field.maxLength=120;field.value=query.slice(0,120);field.setAttribute('aria-label','联网搜索词');
+        const field=el('input','');field.type='text';field.maxLength=120;field.value=query.slice(0,120);field.placeholder='请填写公开关键词';field.setAttribute('aria-label','联网搜索词');
         const error=el('small','');remote.append(field,row(button('确认联网搜索','remote',()=>{
           const q=field.value.trim();if(!q||sensitive.test(q)||/[:/\\@]/.test(q))return void(error.textContent='请使用普通公开关键词。');
           go('search',q);
@@ -315,5 +402,5 @@
     }
     return {open,close};
   }
-  window.xgitAssistant=Object.freeze({create,intent});
+  window.xgitAssistant=Object.freeze({create,intent,normalizeNeed});
 })();

@@ -1,6 +1,6 @@
 // Staged Android page, fake repository responses only. Exercises the real
 // classifier, public probe, assistant, favorites and reset together.
-import {fixture,build} from './suite-fixture.mjs';
+import {fixture,build,origin} from './suite-fixture.mjs';
 import assert from 'node:assert/strict';
 const headers={'Access-Control-Allow-Origin':'*'};
 const init=()=>{
@@ -44,8 +44,8 @@ await fixture(async({p,click,nav,calls})=>{
   const fits=async sel=>assert.ok(await p.locator(sel).first().evaluate(e=>e.scrollWidth<=e.clientWidth+1),sel+' overflows');
   const shot=async name=>p.screenshot({path:`${build}/atlas-${name}.png`});
   const send='article[data-id="sample/MintSend"]';
-  assert.equal(await p.getAttribute('meta[name=xgit-android]','content'),'2.1.1');
-  await click('[data-xgc=filter]');await visible('atlasFilters');assert.equal(await p.locator('[data-atlas=axis]').count(),11);
+  assert.equal(await p.getAttribute('meta[name=xgit-android]','content'),'2.2.0');
+  await click('[data-xgc=filter]');await visible('atlasFilters');assert.equal(await p.locator('[data-atlas=axis]').count(),14);
   await option('框架'); await act('apply');assert.equal(await count(),0);await act('reset');assert.equal(await count(),1);
   assert.equal(requests.length,0);
   await nav('收藏');assert.equal(await count(),24);assert.match(await p.innerText('#favCount'),/29 个/);
@@ -59,7 +59,10 @@ await fixture(async({p,click,nav,calls})=>{
   assert.equal(await p.locator('[data-atlas=remove]').count(),4);
   await act('portrait',send);await visible('atlasPortrait');assert.equal(await title().locator('[data-dimension]').count(),11);
   await title().locator('[data-dimension=cost] summary').click();assert.match(await title().innerText(),/免费|无需注册/);
-  await act('inspect');assert.equal(requests.length,0);await act('probe');await title().getByText('近期正式版').waitFor();
+  await act('inspect');assert.equal(requests.length,0);
+  assert.equal(await title().getByRole('checkbox',{name:'同时检查 Skill 文件'}).isChecked(),false);
+  assert.match(await title().innerText(),/最多 3 次请求[\s\S]+最多 4 次资料请求/);
+  await act('probe');await title().getByText('近期正式版').waitFor();
   assert.deepEqual(requests,[meta,meta+'/readme',meta+'/releases?per_page=30'].map(url=>[url,'GET',undefined,undefined,undefined]));
   assert.match(await title().innerText(),/MIT/);assert.doesNotMatch(await title().textContent(),/bogus|private-prompt|do-not-send/);
   await act('overview');assert.equal(await title().locator('[data-dimension=stage] summary span').innerText(),'成熟');assert.match(await title().innerText(),/完全离线/);
@@ -92,7 +95,8 @@ await fixture(async({p,click,nav,calls})=>{
   await click('[data-assist=portrait]');await act('sources');await act('close','#atlasPortrait');
   assert.equal(requests.length,3);assert.ok(calls.every(u=>!/invalid\.example|do-not-send|private-prompt|\/engine\/core/.test(u)));
   await p.emulateMedia({colorScheme:'dark'});await p.setViewportSize({width:320,height:720});await fits('#top');
-  await act('filters');await axis('theme');await option('隐私优先');await fits('#atlasFilters');await shot('dark');await act('close','#atlasFilters');
+  await act('filters');await axis('theme');await option('隐私优先');await fits('#atlasFilters');await shot('dark');
+  await axis('client');await option('GitHub Copilot');await fits('.xgv-pane');await fits('.xgv-nav');await act('close','#atlasFilters');
   await act('portrait',send);await act('edit');await click('[data-atlas=manual][data-choice="底座"]');await act('save-edit');await act('close','#atlasPortrait');
   await nav('设置');await click('#atlasSettings summary');await act('clear-edits');await act('confirm-clear');
   assert.equal(await p.evaluate(()=>localStorage.getItem('xgit.lens.v1')),null);
@@ -114,5 +118,57 @@ await fixture(async({p,click,nav,calls})=>{
   await p.fill('#query','音乐');await p.press('#query','Enter');await p.waitForSelector('#atlasBar');
   await act('filters');await axis('field');await option('音视频');await act('apply');assert.equal(await count(),1);
   await nav('热榜');await click('[data-act=tab1]');await p.waitForSelector('#atlasBar');assert.equal(await p.locator('[data-atlas=remove]').count(),0);
-  console.log('PASS: staged 11-axis filtering, favorite pagination and bulk selection, anonymous evidence, relations, assistant, local overrides and erase, 320/390/tablet');
+  // Substitute the bundled feed only, keeping classification, gestures and rendering real.
+  const samples=[
+    ['One','审阅 PDF','A Claude Code skill for PDF review.'],
+    ['Pack','一组技能','A collection of Agent Skills for Codex.'],
+    ['Links','技能链接','A curated list of Claude Code skills and links.'],
+    ['Bridge','连接仓库','MCP server for GitHub.'],
+  ].map(([name,title,desc])=>({id:'sample/'+name,title,desc,topics:[],imgs:[],stars:100}));
+  const project=name=>`#feed article[data-id="sample/${name}"]`;
+  const badges=name=>p.locator(project(name)+' .cover>.xgv-chips span:visible').allTextContents();
+  const quick=name=>p.locator('#atlasBar').getByRole('button',{name,exact:true}).click();
+  const dimension=k=>title().locator(`.xg-body>.xgv-group>[data-dimension=${k}] summary span`).innerText();
+  const manual=v=>title().locator(`[data-atlas=manual][data-choice="${v}"]`);
+  await p.route(origin+'/data.json',r=>r.fulfill({json:samples}));await p.reload();await p.waitForSelector(project('One'));
+  await quick('Skill');assert.equal(await count(),2);await act('reset');
+  await quick('给 Agent 用');assert.equal(await count(),3);await act('reset');
+  await p.emulateMedia({colorScheme:'light'});await p.setViewportSize({width:360,height:780});
+  await p.waitForSelector(project('One')+' .cover>.xgv-chips');
+  assert.equal(await p.locator('#feed .feed-group:first-child>.col').count(),2);
+  assert.deepEqual(await badges('One'),['单项 Skill','Claude Code']);
+  assert.deepEqual(await badges('Pack'),['Skill 合集','Codex']);
+  assert.equal((await badges('Links'))[0],'Skill 索引');
+  assert.deepEqual(await badges('Bridge'),['MCP 服务端','给 Agent 用']);
+  await fits('#feed');await shot('skill-cards');
+  await act('portrait',project('Links'));assert.equal(await dimension('kind'),'数据资源');
+  assert.match(await title().innerText(),/不代表本仓库提供技能包/);await act('close','#atlasPortrait');
+
+  await click('[data-xgc=filter]');await click('[data-atlas=shortcut][data-target=form]');
+  assert.equal(await p.evaluate(()=>document.activeElement.dataset.choice),'Skill');
+  assert.equal(await p.innerText('[data-choice="Skill"] span'),'2');
+  await option('Skill 合集');assert.equal(await p.getAttribute('[data-choice="Skill"]','aria-pressed'),'false');
+  await fits('.xgv-pane');await shot('skill-filter');await axis('client');await option('Codex');
+  await axis('agent');assert.match(await p.innerText('.xgv-pane'),/开发 Agent.+Agent 本体/);await option('给 Agent 用');
+  await act('apply');assert.equal(await count(),1);assert.equal(await p.locator('[data-atlas=remove]').count(),3);
+  await click('[data-xgc=filter]');await act('extend');await visible('horizonSearch');
+  const plan=await p.innerText('#horizonSearch .xgh-plan');
+  for(const value of ['Skill 合集','给 Agent 用','Codex','尚未联网']) assert.ok(plan.includes(value),plan);
+  await click('[data-horizon=close]');
+
+  await act('portrait',project('Pack'));assert.match(await title().innerText(),/不代表已安装、兼容或安全/);
+  for (const [k,v] of Object.entries({kind:'Agent Skill',form:'Skill 合集',agent:'给 Agent 用',client:'Codex'}))
+    assert.equal(await dimension(k),v);
+  await fits('#atlasPortrait .xg-body');await shot('skill-portrait');
+  await click('[data-dimension=form] summary');await act('edit-axis','[data-dimension=form]');
+  assert.equal(await title().locator('select option').count(),14);
+  await manual('Skill').click();assert.equal(await manual('Skill 合集').getAttribute('aria-pressed'),'false');
+  await manual('单项 Skill').click();assert.equal(await manual('Skill').getAttribute('aria-pressed'),'true');
+  await act('save-edit');assert.equal(await dimension('form'),'单项 Skill');
+  await act('edit');await title().getByLabel('要修正的维度').selectOption('client');
+  await manual('Claude Desktop').click();assert.equal(await manual('Codex').getAttribute('aria-pressed'),'true');
+  await manual('Codex').click();await act('save-edit');await act('close','#atlasPortrait');
+  assert.equal(await count(),0);await act('reset');
+  assert.deepEqual(await badges('Pack'),['单项 Skill','Claude Desktop']);await fits(project('Pack')+' .xgv-chips');
+  console.log('PASS: staged 14-axis filtering, Skill forms, Agent roles, clients and GitHub preview, favorite pagination and bulk selection, anonymous evidence, relations, assistant, local overrides and erase, 320/360/390/tablet');
 },{init,route,width:390});

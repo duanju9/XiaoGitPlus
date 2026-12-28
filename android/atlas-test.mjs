@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 globalThis.window = {};
 await import('../public/atlas.js');
 const {defs, infer} = window.xgitAtlas;
-const axes = 'kind field use audience platform run entry cost stage theme remix'.split(' ');
+const axes = 'kind field use audience platform run entry cost stage theme remix agent form client'.split(' ');
 assert.deepEqual(Object.keys(defs), axes);
 const now = Date.parse('2026-06-01T00:00:00Z');
 const when = days => new Date(now - days * 86400000).toISOString();
@@ -157,12 +157,45 @@ for (const proof of [{stars:500000}, {readme:'Stable project. Installation and u
   check(sample, {}, {stage:'成长|成熟'}, proof);
 }
 
+// The primary type answers what a repository IS. Form is multi-valued: a
+// larger product can also ship a skill. Neither is an installation guarantee.
+check('A Claude Code skill for PDF review.',{kind:'Agent Skill',form:'Skill|单项 Skill',client:'Claude Code',agent:'给 Agent 用',use:'集成使用'},
+  {form:'Skill 合集',agent:'Agent 本体|开发 Agent',use:'下载就用',cost:'免费|无需密钥'});
+check('A collection of Agent Skills for Codex.',{kind:'Agent Skill',form:'Skill|Skill 合集',client:'Codex'}, {form:'单项 Skill|Skill 索引'});
+check('给智能体用的技能合集',{kind:'Agent Skill',form:'Skill 合集',agent:'给 Agent 用'});
+check('供 Agent 调用的 Skill',{kind:'Agent Skill',form:'Skill',agent:'给 Agent 用'});
+check('Claude Code 技能管理器',{kind:'小工具',form:'Skill 管理',agent:'运行与管理'},{form:'Skill',agent:'给 Agent 用'});
+check('A curated list of Claude Code skills and links.',{kind:'数据资源',form:'Skill 索引',agent:'学习与索引'}, {form:'Skill|Skill 合集',agent:'给 Agent 用'});
+check('How to create agent skills for Codex: a tutorial',{kind:'知识教程',agent:'学习与索引'}, {form:'Skill',agent:'给 Agent 用'});
+check('Agent Skills',{kind:'Agent Skill',form:'Skill'},{form:'单项 Skill|Skill 合集'});
+check('A CLI tool that includes an optional Claude Code skill.',{kind:'小工具',form:'Skill',client:'Claude Code'});
+check('MCP server for Claude Desktop',{kind:'MCP 服务',form:'MCP 服务端',agent:'给 Agent 用',client:'Claude Desktop'}, {form:'MCP 客户端',agent:'Agent 本体',use:'部署使用'});
+check('An MCP client for connecting to MCP servers',{kind:'小工具',form:'MCP 客户端'},{form:'MCP 服务端',agent:'给 Agent 用'});
+check('MCP SDK for building servers',{kind:'库与组件',form:'MCP SDK',agent:'开发 Agent'}, {form:'MCP 服务端',agent:'给 Agent 用'});
+check('给 Agent 用的工具',{form:'Agent 工具',agent:'给 Agent 用'},{agent:'Agent 本体'});
+check('An AI agent framework for building multi-agent systems',{kind:'框架',form:'框架与 SDK',agent:'开发 Agent'},{agent:'Agent 本体|给 Agent 用'});
+check('A coding agent for software development',{kind:'AI Agent',agent:'Agent 本体'},{agent:'给 Agent 用|开发 Agent'});
+check('Agent memory layer',{form:'记忆与检索',agent:'运行与管理'},{agent:'Agent 本体'});
+check('AI Agent evaluation and observability platform',{form:'评测与观测',agent:'开发 Agent'},{agent:'Agent 本体'});
+check('Execution sandbox for AI agents',{form:'执行沙箱',agent:'运行与管理'},{agent:'Agent 本体'});
+check('A plugin for OpenClaw',{form:'Agent 插件',client:'OpenClaw',agent:'给 Agent 用'});
+check('Subagents for Claude Code',{form:'子代理',client:'Claude Code'});
+check('Hooks for Claude Code and OpenCode',{form:'Hooks',client:'OpenCode|Claude Code'});
+check('System prompt templates',{kind:'提示词与规则',form:'提示词'},{form:'Skill',agent:'Agent 本体'});
+check('Cursor rules for React',{form:'指令规则',client:'Cursor',agent:'给 Agent 用'},{form:'Skill'});
+check('Dify workflow templates',{kind:'自动化工作流',form:'工作流'},{form:'Skill'});
+for (const client of ['Gemini CLI','GitHub Copilot','Windsurf','Cline'])
+  check('A skill for '+client, {kind:'Agent Skill',form:'Skill',client});
+
 const builtIn = JSON.parse(readFileSync(new URL('../public/data.json', import.meta.url), 'utf8'));
 const examples = new Map([
   ['localsend/localsend','小工具'], ['microsoft/PowerToys','大工具'], ['microsoft/markitdown','小工具'],
   ['blender/blender','大工具'], ['immich-app/immich','平台系统'], ['airwindows/airwindows','插件扩展'],
   ['AtsushiSakai/PythonRobotics','知识教程'], ['ZitaoTech/Hackberry-Pi_Zero','硬件固件'],
-  ['PrismarineJS/mineflayer','库与组件'], ['Comfy-Org/ComfyUI','大工具']
+  ['PrismarineJS/mineflayer','库与组件'], ['Comfy-Org/ComfyUI','大工具'],
+  ['anthropics/skills','Agent Skill'], ['openai/skills','Agent Skill'], ['vercel-labs/agent-skills','Agent Skill'],
+  ['travisvn/awesome-claude-skills','数据资源'], ['github/github-mcp-server','MCP 服务'],
+  ['openai/codex','AI Agent'], ['openai/openai-agents-python','库与组件'], ['vercel-labs/agent-browser','小工具']
 ]);
 let typed = 0;
 const coverage = Object.fromEntries(axes.map(key => [key, 0]));
