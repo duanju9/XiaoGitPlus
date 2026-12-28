@@ -531,15 +531,6 @@ textarea {
     gap: 14px;
   }
 }
-.art img {
-  background: #edeef1;
-}
-.art .poster + img:not([src=""]) {
-  background: transparent;
-}
-.art:has(.poster) img {
-  opacity: 0;
-}
 .meta img {
   object-fit: cover;
 }

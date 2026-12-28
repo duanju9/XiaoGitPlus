@@ -7,7 +7,7 @@ import {fixture,build} from './suite-fixture.mjs';
 const throughV2=['1.1.14','1.1.15','1.1.16','1.1.17','1.1.18','1.1.19','1.1.20','1.2.0','1.3.0','2.0.0'];
 const roots=[...(process.env.XG_UPGRADE_STAGES||'').split(':'),build];
 // XG_UPGRADE_STAGES contains each verified, immutable predecessor in order.
-const names=[...throughV2,'2.0.1','2.1.0','2.1.1','2.2.0'];
+const names=[...throughV2,'2.0.1','2.1.0','2.1.1','2.2.0','2.2.1','2.3.0'];
 assert.equal(roots.length,names.length);
 for(const dir of roots){
   assert.match(dir,/^\.android-build\/build\.[A-Za-z0-9]{8}$/);
@@ -22,7 +22,7 @@ const route=(r,u)=>{
 const v2=throughV2.length-1, target=names.length-1;
 const orders=[names.map((_,i)=>i),[0,v2]];
 if(target!==v2)orders.push([0,target],[v2,target]);
-orders.push([target-3,target],[target-2,target],[target-1,target]);
+for(let from=v2+1;from<target;from++)orders.push([from,target]);
 for(const order of orders)await fixture(async({p,click,nav,upgrade,calls})=>{
   const marker='只在升级测试里使用的旧备注';
   const retained={};
@@ -78,15 +78,28 @@ for(const order of orders)await fixture(async({p,click,nav,upgrade,calls})=>{
           return stores.base.includes('旧备注')&&stores.trials.includes('历史试用结果')&&stores.reports.includes('Upgrade fixture')&&stores.knowledge.includes('旧知识库内容');
         }));break;
       case '2.0.0':
+      case '2.0.1':
       case '2.1.0':
       case '2.1.1':
       case '2.2.0':
-      case '2.0.1':{
+      case '2.2.1':
+      case '2.3.0':{
         await nav('收藏');assert.equal(await p.innerText('.fav-note'),marker);
-        if(['2.1.0','2.1.1','2.2.0'].includes(names[i])) {
+        if(i>=names.indexOf('2.1.0')) {
           assert.equal(await p.locator('[data-act=versionLibrary]').count(),1);
           assert.ok(await p.locator('[data-xgc=saved]').isVisible());
           assert.equal(await p.evaluate(()=>localStorage.getItem('xgit.finder.v1')),null);
+        }
+        if(i>=names.indexOf('2.2.1')) {
+          assert.ok(await p.evaluate(()=>!!(window.xgitResume?.attach && window.xgitCovers?.create)));
+          assert.equal(await get('resume'),null,'upgrade must not grant reading consent');
+        }
+        if(names[i]==='2.3.0') {
+          await click('[data-fav=studio]');await click('[data-xs=analyze]');
+          assert.equal(await p.locator('#xgit-studio [data-xs=repo]').count(),1);
+          assert.doesNotMatch(await p.innerText('#xgit-studio'),/只在升级测试里使用的旧备注/);
+          await click('[data-xs=back]');await click('[data-xs=back]');
+          assert.equal(await get('studio'),null,'opening the studio must not migrate private records');
         }
         await click('[data-act=assistant]');const panel=await p.innerText('#xgit-assistant');
         assert.doesNotMatch(panel,/旧备注|旧知识库内容|历史试用结果/);
@@ -99,3 +112,27 @@ for(const order of orders)await fixture(async({p,click,nav,upgrade,calls})=>{
   assert.ok(calls.every(u=>!/旧备注|旧知识库内容|历史试用结果/.test(decodeURIComponent(u))));
   console.log('PASS: same-origin staged upgrade',order.map(i=>names[i]).join(' -> '),'retained',Object.keys(retained).join(', '),'and offline document');
 },{route,stages:order.map(i=>roots[i])});
+
+// Older trial builds share the public version name. Test each direct upgrade.
+for(const trial of (process.env.XG_TRIAL_PREVIOUS||'').split(':').filter(Boolean)){
+  assert.match(trial,/^\.android-build\/build\.[A-Za-z0-9]{8}$/);
+  assert.equal(realpathSync(trial+'/assets'),resolve(trial,'assets'));
+  await fixture(async({p,click,nav,upgrade,calls})=>{
+    const data=()=>p.evaluate(()=>[localStorage['xgit.favorites.v1'],localStorage['xgit.studio.v1'],localStorage['xgit.coverManual'],JSON.parse(localStorage.xgit).save]);
+    const go=x=>click(`#xgit-studio [data-xs=${x}]`);
+    await nav('设置');await p.check('#coverManual');await nav('收藏');await click('.fav-card');
+    await p.fill('#favNote','旧版收藏夹的备注');await p.fill('#favName','常用工具');await click('#favoritePanel [data-submit]');
+    await click('.fav-groups button:has-text("常用工具")');await click('[data-fav=studio]');
+    await p.fill('#xs-name','旧方案');await p.fill('#xs-goal','旧版目标：整理开源音频');await go('goal');await go('analyze');
+    await go('save');await go('compose');await go('brief');await go('archive');
+    const before=await data(),studio=JSON.parse(before[1]);
+    assert.ok(Object.values(studio.goals).some(g=>g.includes('旧版目标')));
+    assert.equal(studio.plans.length,1);assert.equal(studio.briefs.length,1);assert.equal(before[2],'1');
+    await upgrade();await nav('收藏');assert.deepEqual(await data(),before);
+    await click('article h3');await click('dialog[open] [data-act="收藏"]');
+    assert.equal(await p.locator('.fav-pick-row:has-text("常用工具") input').isChecked(),true);
+    await p.evaluate(()=>xgitBack());assert.deepEqual(await data(),before);
+    assert.ok(calls.every(s=>!/旧版|常用工具|旧方案/.test(decodeURIComponent(s))));
+    console.log('PASS: trial upgrade',trial,'→',build,'retained folders, notes, goals, plans, brief, saving preference and selection');
+  },{route,stages:[trial,build]});
+}

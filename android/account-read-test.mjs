@@ -28,12 +28,29 @@ async function login(w){
 let unauthorized=0;
 const deny=()=>{unauthorized++;throw Error('Unexpected network call');};
 {
+  const w=page(deny),a=w.xgitAccount;await a.init();
+  assert.match(a.readError(401),/未登录/);assert.doesNotMatch(a.readError(401),/过期|退出/);
+  await assert.rejects(a.recheck(),e=>e.status===409);w.close();
+}
+{
+  let blocked=true;
+  const w=page(deny,async(action,data)=>{
+    if(action==='current')return {status:401};
+    assert.equal(action,'recheck');assert.equal(data.as,'');
+    if(blocked)return {status:423};
+    return {status:200,data:{login:'reader',saved:true}};
+  });
+  const a=w.xgitAccount;await a.init();await assert.rejects(a.recheck(),e=>e.status===423);
+  assert.ok(a.requiresApi());assert.equal(a.user(),null);assert.match(a.readError(401),/读不到/);
+  blocked=false;await a.recheck();assert.equal(a.user().login,'reader');assert.ok(a.user().saved);w.close();
+}
+{
   const w=page(deny,async()=>{throw Error('bridge offline');}),a=w.xgitAccount;
   await a.init();assert.ok(a.requiresApi());assert.match(a.channel(),/未确认/);
   await assert.rejects(a.githubFetch(meta),e=>e.status===401);await assert.rejects(query(w),e=>e.status===401);w.close();
 }
 {
-  let resume,mode=200,guest=false,delayed;
+  let resume,mode=200,guest=false,delayed,checks=0,verify=200;
   const calls=[],outside=[];
   const important=opts=>{outside.push(opts);if(!guest)return deny();return Response.json({items:[valid]});};
   const w=page((url,opt)=>important({url,opt}),async(action,data)=>{
@@ -42,6 +59,12 @@ const deny=()=>{unauthorized++;throw Error('Unexpected network call');};
     if(action==='logout')return ok({login:''});
     if(action==='cancel')return ok({});
     if(action==='token')return ok({login:'bob'});
+    if(action==='recheck'){
+      assert.deepEqual(Object.keys(data),['as']);checks++;
+      if(verify==='wait')return new Promise(r=>delayed=r);
+      if(verify==='other')return ok({login:'eve'});
+      return verify===200?ok({login:data.as}):{status:verify};
+    }
     assert.equal(action,'publicGet');assert.ok(!JSON.stringify(data).includes(secret));
     assert.deepEqual(Object.keys(data).sort(),['as','path','raw']);calls.push(data);
     if(mode==='wait')return new Promise(r=>delayed=r);
@@ -79,15 +102,31 @@ const deny=()=>{unauthorized++;throw Error('Unexpected network call');};
   mode=429;const limited=await a.githubFetch(meta);assert.equal(limited.status,429);assert.equal(limited.headers.get('retry-after'),'10');
   const n=calls.length;assert.equal((await a.githubFetch(raw)).status,429);assert.equal(n,calls.length);
   mode=200;await query(w,'未受限搜索');assert.equal(calls.length,n+1);
-  mode=401;await assert.rejects(query(w,'失效'),e=>e.status===401 && /重新登录/.test(e.message));
-  assert.equal((await a.githubFetch(raw)).status,401);assert.equal(calls.length,n+2);assert.equal(outside.length,1);w.close();
+  mode=401;await assert.rejects(query(w,'待核验'),e=>e.status===401 && /核验/.test(e.message));
+  assert.equal((await a.githubFetch(raw)).status,401);assert.equal(calls.length,n+2);assert.equal(outside.length,1);assert.equal(checks,0);
+  const stamp=a.epoch();
+  for(verify of [403,429,0,503,'other',401]){
+    await assert.rejects(a.recheck(),e=>e.status===(verify==='other'?409:verify));
+    assert.equal(a.user().login,'bob');assert.equal(a.epoch(),stamp);assert.equal((await a.githubFetch(raw)).status,401);
+  }
+  assert.match(a.readError(401),/未接受当前授权/);assert.equal(checks,6);verify=200;
+  await Promise.all([a.recheck(),a.recheck()]);assert.equal(checks,7);assert.equal(a.epoch(),stamp);
+  assert.equal((await a.githubFetch(raw)).status,429);assert.equal(calls.length,n+2);
+  mode='wait';const pending=query(w,'迟到');await tick();const late=delayed;const interrupted=assert.rejects(pending,e=>e.status===409);
+  await a.recheck();await interrupted;late({status:401});mode=200;await query(w,'已恢复');assert.equal(outside.length,1);
+  verify='wait';const obsolete=assert.rejects(a.recheck(),e=>e.status===409);await a.clear();
+  delayed({status:200,data:{login:'bob'}});await obsolete;assert.equal(a.user(),null);w.close();
 }
 {
   const hits=[];let mode='normal';
   const w=page(async(url,options)=>{
     assert.equal(new URL(url).origin,root);assert.equal(options.headers.Authorization,'Bearer '+secret);
     assert.equal(options.method,'GET');assert.equal(options.credentials,'omit');assert.equal(options.cache,'no-store');
-    if(url===root+'/user')return Response.json({login:'web-reader'});
+    if(url===root+'/user'){
+      assert.equal(options.redirect,'error');
+      if(mode==='expired')return new Response(secret,{status:401});
+      return Response.json({login:mode==='changed'?'somebody-else':'web-reader'});
+    }
     assert.equal(options.redirect,'manual');assert.equal(options.referrerPolicy,'no-referrer');hits.push(url);
     if(mode==='redirect')return new Response(null,{status:302,headers:{Location:'https://malicious.invalid/collect'}});
     if(mode==='private')return Response.json({...valid,private:true});
@@ -107,7 +146,11 @@ const deny=()=>{unauthorized++;throw Error('Unexpected network call');};
   mode='private';assert.equal((await a.githubFetch(meta)).status,404);assert.equal((await a.githubFetch(raw)).status,404);assert.equal(hits.at(-1),meta);
   mode='redirect';const redirected=await a.githubFetch(meta);assert.equal(redirected.status,302);assert.equal(redirected.headers.get('location'),null);
   mode='expired';const r=await a.githubFetch(raw);assert.equal(r.status,401);assert.equal(await r.text(),'');
-  assert.equal((await a.githubFetch(meta)).status,401);assert.equal(hits.at(-1),meta);w.close();
+  assert.equal((await a.githubFetch(meta)).status,401);assert.equal(hits.at(-1),meta);
+  await assert.rejects(a.recheck(),e=>e.status===401 && !e.message.includes(secret));
+  mode='changed';await assert.rejects(a.recheck(),e=>e.status===409);
+  mode='normal';await a.recheck();assert.equal((await a.githubFetch(raw)).status,200);
+  assert.deepEqual(hits.slice(-2),[meta,`${meta}/contents/${component}?ref=${sha}`]);w.close();
 }
 assert.equal(unauthorized,0);
 console.log('PASS account reads: restoration barrier, Web PAT, native bridge, strict paths, signed raw conversion, private filtering, isolation, logout, abort, 401/403/409/429/500, no guest fallback');

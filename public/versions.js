@@ -609,7 +609,7 @@
         } else block.append(small('先核对 SHA，才能锁定不可变的快照。'),btn('resolve','核对提交 SHA',()=>resolve(x)));
         const storeActions=row();
         if (x.repo.card.branch) storeActions.append(btn('save','收藏仓库',()=>{
-          if (accept(x)) info(o.run('save',x.id)===false?'仓库未能收藏。':'已在仓库收藏中，分支记录不变。');
+          if (accept(x) && o.run('save',x.id)===false) info('仓库未能收藏。');
         }));
         if (window.xgitBookshelf) storeActions.append(btn('old-copy','查找离线副本',()=>localCopy(x)));
         block.append(storeActions,small('仓库收藏、固定版本和首选各自独立。分支改名、消失或强推时，可从固定版本找旧提交。'));

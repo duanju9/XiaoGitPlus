@@ -30,23 +30,26 @@ final class GitHubSession {
     private final Object syncLock = new Object();
     private SyncIndex syncIndex;
     private GitHubPublic publicReads = new GitHubPublic();
-    private long validUntil;
+    private long validUntil,accountId;
     private int generation;
     GitHubSession(SharedPreferences prefs, Callable<SecretKey> key) {
         store = prefs; deviceKey = key;
         if (store.contains("data")) try {
-            Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
-            c.init(Cipher.DECRYPT_MODE, deviceKey.call(), new GCMParameterSpec(128, Base64.decode(store.getString("iv", ""), 2)));
-            c.updateAAD(bytes("github-v1"));
-            JSONObject saved = new JSONObject(new String(c.doFinal(Base64.decode(store.getString("data", ""), 2)), StandardCharsets.UTF_8));
-            String name=saved.getString("login"), token=saved.getString("token");
-            if (name.isEmpty() || token.isEmpty()) throw new JSONException("Incomplete stored login");
-            login=name; bearer=token;
+            JSONObject saved=storedLogin();
+            login=saved.getString("login"); bearer=saved.getString("token"); accountId=saved.optLong("id",0);
         } catch (Exception ignored) {
             // A temporarily unavailable keystore is not a logout. Keep the
             // encrypted record, and prevent anonymous requests until resolved.
             restoreFailed=true;
         }
+    }
+    private JSONObject storedLogin() throws Exception {
+        Cipher c=Cipher.getInstance("AES/GCM/NoPadding");
+        c.init(Cipher.DECRYPT_MODE,deviceKey.call(),new GCMParameterSpec(128,Base64.decode(store.getString("iv",""),2)));
+        c.updateAAD(bytes("github-v1"));
+        JSONObject saved=new JSONObject(new String(c.doFinal(Base64.decode(store.getString("data",""),2)),StandardCharsets.UTF_8));
+        if (saved.getString("login").isEmpty() || saved.getString("token").isEmpty()) throw new JSONException("Incomplete stored login");
+        return saved;
     }
     private static byte[] bytes(String value) { return value.getBytes(StandardCharsets.UTF_8); }
     private static JSONObject response(int code, Object data) throws JSONException {
@@ -68,9 +71,10 @@ final class GitHubSession {
         JSONObject profile = send(API+"/user", "GET", token, null, gist);
         if (profile.getInt("status") != 200) return profile;
         String name = profile.getJSONObject("data").getString("login");
+        long id=profile.getJSONObject("data").optLong("id",0);
         synchronized(this) {
             if (gen != generation) return response(409,false);
-            if (gist && !expectedLogin.isEmpty() && !expectedLogin.equalsIgnoreCase(name)) {
+            if (!expectedLogin.isEmpty() && (!expectedLogin.equalsIgnoreCase(name) || accountId>0 && id!=accountId)) {
                 resetDevice();
                 return response(409,false);
             }
@@ -78,11 +82,46 @@ final class GitHubSession {
             if (remember) {
                 Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
                 c.init(Cipher.ENCRYPT_MODE,deviceKey.call()); c.updateAAD(bytes("github-v1"));
-                byte[] data = bytes(new JSONObject().put("login",name).put("token",token).toString());
+                byte[] data = bytes(new JSONObject().put("login",name).put("token",token).put("id",id).toString());
                 edit.putString("iv",Base64.encodeToString(c.getIV(),2)).putString("data",Base64.encodeToString(c.doFinal(data),2));
             }
             if (!edit.commit()) return response(507,false);
-            bearer=token; login=name; restoreFailed=false; resetDevice();
+            bearer=token; login=name; accountId=id; restoreFailed=false; resetDevice();
+            return current();
+        }
+    }
+    // User-initiated only. No generic URL, token or response body crosses the bridge.
+    private JSONObject recheck(JSONObject p) throws Exception {
+        if (p.length()!=1 || !(p.opt("as") instanceof String)) return response(400,false);
+        final int gen;
+        final String user,secret;
+        final long uid;
+        final GitHubPublic reader;
+        final boolean restoring;
+        synchronized(this) {
+            if (!login.equals(p.getString("as"))) return response(409,false);
+            gen=generation; reader=publicReads; restoring=restoreFailed;
+            if (restoring && login.isEmpty() && bearer.isEmpty()) {
+                JSONObject saved;
+                try { saved=storedLogin(); } catch (Exception locked) { return response(423,false); }
+                user=saved.getString("login"); secret=saved.getString("token"); uid=saved.optLong("id",0);
+            } else {
+                if (login.isEmpty() || bearer.isEmpty()) return response(409,false);
+                user=login; secret=bearer; uid=accountId;
+            }
+        }
+        JSONObject result=send(API+"/user","GET",secret,null);
+        synchronized(this) {
+            if (reader!=publicReads || gen!=generation || restoring!=restoreFailed ||
+                    (!restoring && (!user.equals(login) || !secret.equals(bearer)))) return response(409,false);
+            int status=result.getInt("status");
+            if (status!=200) return response(status>=400 ? status : 502,false);
+            JSONObject data=result.optJSONObject("data");
+            if (data==null || !(data.opt("login") instanceof String)) return response(502,false);
+            if (!user.equalsIgnoreCase(data.getString("login")) || (uid>0 && data.optLong("id",0)!=uid)) return response(409,false);
+            if (restoring) { login=user; bearer=secret; restoreFailed=false; }
+            accountId=data.optLong("id",uid);
+            publicReads=reader.revalidated();
             return current();
         }
     }
@@ -93,16 +132,17 @@ final class GitHubSession {
             final String user,secret;
             synchronized(this) { reader=publicReads; gen=generation; user=login; secret=bearer; }
             // Do not hold the account lock over a metadata check or the actual read.
-            String result=reader.handle(raw,user,secret,()->currentSession(gen,user,secret));
-            return currentSession(gen,user,secret) ? result : "{\"status\":409,\"data\":false}";
+            String result=reader.handle(raw,user,secret,()->currentSession(gen,user,secret,reader));
+            return currentSession(gen,user,secret,reader) ? result : "{\"status\":409,\"data\":false}";
         }
         try { return run(action, new JSONObject(raw)).toString(); }
         catch (Exception ignored) { return "{\"status\":0}"; }
     }
-    private synchronized boolean currentSession(int gen,String user,String secret) {
-        return gen==generation && login.equals(user) && bearer.equals(secret);
+    private synchronized boolean currentSession(int gen,String user,String secret,GitHubPublic reader) {
+        return gen==generation && login.equals(user) && bearer.equals(secret) && reader==publicReads;
     }
     private JSONObject run(String action, JSONObject p) throws Exception {
+        if (action.equals("recheck")) return recheck(p);
         final String secret, code, clientId, user;
         final int gen;
         final boolean gist;
@@ -112,7 +152,7 @@ final class GitHubSession {
                 resetDevice();
                 if (action.equals("logout")) {
                     if (!store.edit().clear().commit()) return response(507,false);
-                    bearer=""; login=""; restoreFailed=false;
+                    bearer=""; login=""; accountId=0; restoreFailed=false;
                 }
                 return current();
             }
@@ -121,7 +161,7 @@ final class GitHubSession {
             if (action.equals("begin") || action.equals("token")) resetDevice();
             secret=bearer; user=login; code=device; clientId=client; gen=generation;
         }
-        if (action.equals("token")) return connect(p.getString("token"),p.optBoolean("remember"),gen,false,"");
+        if (action.equals("token")) return connect(p.getString("token"),p.optBoolean("remember"),gen,false,user);
         if (action.equals("begin")) {
             String id = p.optString("client", "").trim();
             if (id.isEmpty()) id=DEFAULT_CLIENT;

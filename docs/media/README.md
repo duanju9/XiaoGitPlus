@@ -1,8 +1,25 @@
-# 小Git书增强版 · 功能图与分享文案
+# 小Git书增强版 2.3.0 · 功能图与分享文案
 
-[下载九图和文案](https://github.com/duanju9/XiaoGitPlus/releases/download/v1.1.13-ios.1/XiaoGitPlus-1.1.13-Media.zip) · [查看文案](copy.txt) · [下载旧版七图](https://github.com/duanju9/XiaoGitPlus/releases/download/v1.1.13-ios.1/XiaoGitPlus-1.1.6-Posters.zip) · [回到项目](../../README.md)
+[下载完整图包与文案](https://github.com/duanju9/XiaoGitPlus/releases/download/v2.3.0/XiaoGitPlus-2.3.0-Media.zip) · [分享文案](copy.txt) · [回到项目](../../README.md)
 
-九张竖图均为 1080 × 1440，可按编号发布或选择单图。对比、源码、同步等沿用早期界面素材，问答和账号为演示数据，热榜为历史快照。图中的外链翻译属于安卓版，加密同步仅适用于 Android 与 Windows。
+![把 GitHub 收藏变成一份方案](v2.3.0/cover.jpg)
+
+九张竖图均为 1080 × 1440。想介绍工作台，可以只用 02–06；想介绍阅读体验，可以选 01、07–09。图片来自 2.3.0 正式 APK 的内置页面，用手机尺寸渲染。项目、账号和阅读记录为演示数据，不是真机截图或对特定项目的推荐。
+
+| 01 · 发现项目 | 02 · 收藏到 | 03 · 分组目标 |
+| :---: | :---: | :---: |
+| ![发现页与封面](v2.3.0/01.jpg) | ![多选和新建收藏夹](v2.3.0/02.jpg) | ![输入需求和选择策略](v2.3.0/03.jpg) |
+| **04 · 整组比较** | **05 · 分配角色** | **06 · 生成任务书** |
+| ![工作台对比总览](v2.3.0/04.jpg) | ![组合方案](v2.3.0/05.jpg) | ![Agent 任务书](v2.3.0/06.jpg) |
+| **07 · 本地翻译** | **08 · 教程续读** | **09 · 检查登录** |
+| ![双语 README](v2.3.0/07.jpg) | ![最近在读](v2.3.0/08.jpg) | ![GitHub 账号重新核验](v2.3.0/09.jpg) |
+
+分享时请保留平台说明：手机内置英译中模型，Windows 使用可选本机服务。Gist 加密同步仅支持 Android 和 Windows。离线生成任务书不需要 API Key；模型复核是可选的联网功能。
+
+<details>
+<summary>历史素材：1.1.x 界面与旧版下载</summary>
+
+[旧版九图和文案](https://github.com/duanju9/XiaoGitPlus/releases/download/v1.1.13-ios.1/XiaoGitPlus-1.1.13-Media.zip) · [旧版七图](https://github.com/duanju9/XiaoGitPlus/releases/download/v1.1.13-ios.1/XiaoGitPlus-1.1.6-Posters.zip)。旧图中的热榜为历史快照，账号和问答为示例。
 
 | 01 · 双端总览 | 02 · GitHub 热榜 | 03 · 离线双语 |
 | :---: | :---: | :---: |
@@ -11,6 +28,8 @@
 | ![提问与试用](04.jpg) | ![架构图](05.jpg) | ![对比](06.jpg) |
 | **07 · 源码定位** | **08 · 加密同步** | **09 · 下载指南** |
 | ![源码](07.jpg) | ![同步](08.jpg) | ![下载](09.jpg) |
+
+</details>
 
 ## 苹果端测试说明
 

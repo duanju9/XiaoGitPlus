@@ -30,6 +30,7 @@ try{
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1));
   await page.locator('article .art').first().click();
   await page.click('dialog[open] [data-act="收藏"]');
+  await page.click('#favoritePanel [data-submit]');
   await page.click('dialog[open] [data-act="关闭"]');
   await page.click('[data-xgc=saved]');
   await page.click('.fav-card');await page.fill('#favNote','iOS 本机测试');

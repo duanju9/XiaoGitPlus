@@ -105,7 +105,8 @@ try{
   await click(B,'#syncArchive summary');await click(B,'#syncArchive button');await B.locator('.lab-answer').waitFor();assert.match(await B.locator('.lab-answer').innerText(),/secret-archive/);await click(B,'#labClose');
   await now(A);assert.deepEqual((await read(A)).like,['org/base']);assert.ok((await read(A)).save.includes('another/project'));
   await click(A,'#syncClose');await click(A,'aside [data-nav="收藏"]');await click(A,'#reading [data-reading=both]');await click(A,'[data-act=cloudSync]');
-  await click(B,'aside [data-nav="收藏"]');await click(B,'article[data-id="org/base"] .source');await click(B,'dialog[open] [data-act="收藏"]');await click(B,'dialog[open] [data-act="关闭"]');await click(B,'[data-act=cloudSync]');await now(B);
+  await click(B,'aside [data-nav="收藏"]');await click(B,'article[data-id="org/base"] .source');await click(B,'dialog[open] [data-act="收藏"]');
+  await click(B,'#favoritePanel [data-unsave]');await click(B,'dialog[open] [data-act="关闭"]');await click(B,'[data-act=cloudSync]');await now(B);
   await now(A);assert.deepEqual((await read(A)).save,['another/project']);assert.equal((await read(A)).reading,'both');
   assert.equal(await A.evaluate(()=>localStorage.getItem(xgitFavorites.key)),annotations);
   assert.equal(await B.evaluate(()=>localStorage.getItem(xgitFavorites.key)),null);

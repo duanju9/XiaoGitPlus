@@ -395,7 +395,7 @@
         const b=el('button','',text); b.type='button'; b.dataset.xgc=key; b.dataset.act=command;
         group.append(b); return b;
       }
-      act('save',opts.saved?.(id)?'取消本机收藏':'本机收藏','收藏');
+      act('save',opts.saved?.(id)?'修改收藏夹':'收藏到…','收藏');
       act('share','分享','分享'); act('read','项目与帖子','ghRead');
       act('ask','项目提问','labAsk');
       const picked=article.querySelector('[data-act=labPick]')?.getAttribute('aria-pressed')==='true';

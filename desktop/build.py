@@ -39,7 +39,7 @@ for name in re.findall(r'(?:href|src)="/([a-z]+\.(?:css|js))" data-suite',html):
     shutil.copyfile(root/'public'/name,assets/name)
 assert html.count('src="/app.js"')==1
 html=html.replace('src="/app.js"','src="/desktop.js"').replace('</head>','<link rel="stylesheet" href="/desktop.css"></head>')
-html=html.replace(' onclick="event.preventDefault()"','').replace('小Git书由 bigww41 维护','本版由 duanju9 基于 bigww41 的小Git书开发').replace('bigww41/xiaogit/issues/new','duanju9/XiaoGitPlus/issues/new')
+html=html.replace(' onclick="event.preventDefault()"','')
 html=html.replace('网页版由 GitHub Pages 托管。','桌面界面随程序安装，不启动本地网站。').replace('保存在当前浏览器','保存在当前 Windows 用户的应用数据目录').replace('浏览器移除','应用数据被移除')
 html=html.replace('小Git书 · 发现开源好物','小Git书 · Windows '+version)
 (assets/'index.html').write_text(html,encoding='utf-8')

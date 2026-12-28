@@ -58,7 +58,7 @@ def stage(web,tmp):
     html=replace(html,'type="module" src="app.js"','src="app.js"')
     html=replace(html,'<title>', '''<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file: blob: 'wasm-unsafe-eval'; worker-src blob:; style-src 'self' file: 'unsafe-inline'; img-src https: data:; connect-src https:; base-uri 'none'; form-action 'none'; frame-src 'none'">
     <meta name="referrer" content="no-referrer"><title>''')
-    html=html.replace('小Git书由 bigww41 维护','小Git书增强版由 duanju9 基于 bigww41 的小Git书维护').replace('网页版由 GitHub Pages 托管。','iOS 测试版使用内置页面，外链由系统打开。').replace('bigww41/xiaogit/issues/new','duanju9/XiaoGitPlus/issues/new')
+    html=html.replace('网页版由 GitHub Pages 托管。','iOS 测试版使用内置页面，外链由系统打开。')
     html=html.replace('项目简介、公开文档、帖子与应用内 GitHub 原版页的英文段落交给本机英中翻译服务（127.0.0.1:5178）','项目简介及阅读器内的英文使用内置 Bergamot 和 Firefox 英中模型（MPL 2.0）翻译').replace('服务未启动时显示原文。','加载失败时显示原文。').replace('默认不保存密钥。','密钥仅在本次运行使用，接口需允许跨域。')
     html=html.replace('安卓和 Windows 一键登录会将短时有效的设备码写入剪贴板并打开 GitHub 官网。请勿分享设备码。','iOS 测试版仅支持个人令牌，本次页面关闭后需重新连接。').replace('默认关闭。安卓与 Windows 端','iOS 测试版暂不支持。安卓与 Windows 端')
     (web/'index.html').write_text(html)

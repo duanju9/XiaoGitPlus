@@ -1,0 +1,21 @@
+.xrp-project:empty,#resumeRecent:empty {display:none}
+.xrp-project,#resumeRecent,.xrp-ask {--r-ink:#244372;--r-bg:#eff5ff;--r-muted:#506581;--r-accent:#3568b7}
+:root[data-xg-theme=dark] :is(.xrp-project,#resumeRecent,.xrp-ask) {--r-ink:#e0ecff;--r-bg:#202e44;--r-muted:#b2c6df;--r-accent:#96c1ff}
+#resumeRecent,.xrp-project,.xrp-ask {margin:10px 0;padding:12px 14px;background:var(--r-bg);color:var(--r-ink);border-radius:15px;text-align:left}
+.xrp-project {padding:2px 12px}
+#resumeRecent strong {font-size:13px;color:var(--r-muted)}
+#resumeRecent summary {font-size:13px;cursor:pointer;line-height:30px}
+.xrp-item {display:flex;gap:8px;align-items:center}
+:is(#resumeRecent,.xrp-project) .xrp-open {display:block;flex:1;min-width:0;width:100%;padding:10px 0;text-align:left;white-space:normal;background:none;color:var(--r-ink);line-height:1.5}
+.xrp-open b,.xrp-open span {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.xrp-open b {font-size:15px}
+.xrp-open span {font-size:12px;margin-top:2px;color:var(--r-muted)}
+.xrp-open::after {content:'';display:block;margin-top:7px;height:3px;border-radius:4px;background:linear-gradient(to right,var(--r-accent) var(--read),#8caad437 var(--read))}
+#resumeRecent .xrp-forget {font-size:13px;color:var(--r-muted);min-height:42px;padding:4px 8px}
+.xrp-settings {display:grid;justify-items:start;gap:8px}
+#xgit-reader .xrp-ask button,:is(#xgit-reader,#bookshelf-dialog) .xrp-hint button {display:inline-flex;width:auto;vertical-align:middle}
+#xgit-reader .xrp-ask small {display:block;color:var(--r-muted);margin:4px 0 10px;font-size:13px}
+#xgit-reader .xrp-ask button {font-size:14px;border-radius:18px;padding:7px 15px;min-height:38px;color:var(--r-ink)}
+#xgit-reader .xrp-ask .xrp-yes {background:#285aa8;color:white}
+:is(#xgit-reader,#bookshelf-dialog) .xrp-hint {position:absolute;z-index:3;bottom:calc(20px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);width:max-content;max-width:94%;border-radius:22px;color:#fff;background:#1e2c43;box-shadow:0 3px 14px #17254633;padding:10px 16px;font-size:14px;line-height:22px;pointer-events:none}
+:is(#xgit-reader,#bookshelf-dialog) .xrp-hint button {margin:-10px -10px -10px 10px;padding:10px;color:#acd9ff;pointer-events:auto;font-size:14px;min-height:42px;font-weight:700;background:none}

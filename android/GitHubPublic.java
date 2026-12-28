@@ -149,6 +149,13 @@ final class GitHubPublic {
 
     private boolean expired;
     private long coreUntil,searchUntil;
+    // Keep rate limits, but retire visibility proofs and late 401 responses
+    // from the old reader. This does not change the account or the sync index.
+    synchronized GitHubPublic revalidated() {
+        GitHubPublic fresh=new GitHubPublic();
+        fresh.coreUntil=coreUntil; fresh.searchUntil=searchUntil;
+        return fresh;
+    }
     private synchronized JSONObject blocked(boolean search) throws JSONException {
         if (expired) return failure(401);
         long wait=(search ? searchUntil : coreUntil)-System.currentTimeMillis()/1000;

@@ -9,12 +9,15 @@ const values = new Map([['xgit', legacy]]);
 let full = false;
 const storage = {
   getItem: k => values.get(k) ?? null,
+  removeItem:k=>values.delete(k),
   setItem(k, v) { if (full) throw Error('quota'); values.set(k, v); },
 };
 let store = createStore(storage);
 const ids = (filters, source = projects) => store.filter(source, filters).map(p => p.id);
 assert.deepEqual(ids({group:'none'}), original);
 assert.equal(values.has(key), false);
+assert.throws(()=>store.organize([original[0]],[],['撤销'],store.info(original[0]),()=>false),/未能收藏/);
+assert.equal(values.has(key),false);assert.equal(store.groups.length,0);
 for (const s of ['  ', '\u200b', 'x'.repeat(33), '全部收藏', ' 未分组 ']) assert.throws(() => store.saveGroup(s));
 const a = store.saveGroup('  Dev   Tools '), b = store.saveGroup(' <分类>&"🐱 ');
 assert.equal(store.groups[0].name, 'Dev Tools');
@@ -39,11 +42,16 @@ store.removeGroup(b);
 assert.deepEqual(ids({group:'none'}), original);
 assert.equal(store.info('org/one').note, '私人 <note>');
 const snapshot = values.get(key);
+assert.throws(()=>store.organize([original[0]],[a],['撤销'],store.info(original[0]),()=>false),/未能收藏/);
+assert.equal(values.get(key),snapshot);assert.equal(store.groups.length,1);
 for (const item of [{groups:[b]}, {status:'bad'}, {note:'x'.repeat(501)}]) {
   assert.throws(() => store.save(original[0], {...store.info(original[0]), ...item}));
 }
 assert.throws(() => store.assign([...original, '__proto__'], a, true));
 full = true;
+let toggled=false;
+assert.throws(()=>store.organize([original[1]],[],['失败'],store.info(original[1]),()=>toggled=true),/未保存/);
+assert.equal(toggled,false);
 assert.throws(() => store.assign(original, a, true), /未保存/);
 assert.deepEqual(ids({group:'none'}), original);
 assert.equal(values.get(key), snapshot);

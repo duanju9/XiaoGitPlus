@@ -83,6 +83,51 @@ public class PublicTransport {
         return result;
     }
     static JSONObject get(String path,int status) throws Exception { return call(params(path,false),status); }
+    static Reply profile(int status,String value) {
+        Reply r=expect("/user",status,value);r.accept="application/json";return r;
+    }
+    static JSONObject verify(String as,int status) throws Exception {
+        String raw=session.handle("recheck",new JSONObject().put("as",as).toString());
+        JSONObject r=new JSONObject(raw);
+        check(r.getInt("status")==status,"Unexpected recheck result, expected "+status+" got "+r.getInt("status"));
+        check(!raw.contains(secret) && !raw.contains("HIDDEN") && expected.isEmpty() && opened==closed,"Private or incomplete recheck");
+        if(status==200)check(r.getJSONObject("data").length()==2 && r.getJSONObject("data").getString("login").equals(user),"Minimal identity");
+        else check(Boolean.FALSE.equals(r.opt("data")) || status==0 && !r.has("data"),"Error payload");
+        return r.optJSONObject("data");
+    }
+    static void recovery(ClassLoader loader) throws Exception {
+        // A genuine in-memory encrypted record with a temporary test-only key.
+        final Map<String,String> data=new HashMap<>();
+        SharedPreferences.Editor edit=(SharedPreferences.Editor)java.lang.reflect.Proxy.newProxyInstance(loader,
+            new Class[]{SharedPreferences.Editor.class},(p,m,a)->{
+                if(m.getName().equals("commit"))return true;
+                if(m.getName().equals("clear"))data.clear();
+                if(m.getName().equals("putString"))data.put((String)a[0],(String)a[1]);
+                return p;
+            });
+        SharedPreferences prefs=(SharedPreferences)java.lang.reflect.Proxy.newProxyInstance(loader,
+            new Class[]{SharedPreferences.class},(p,m,a)->{
+                if(m.getName().equals("contains"))return data.containsKey(a[0]);
+                if(m.getName().equals("edit"))return edit;
+                return data.getOrDefault(a[0],(String)a[1]);
+            });
+        javax.crypto.SecretKey key=javax.crypto.KeyGenerator.getInstance("AES").generateKey();
+        user="alice";secret="in-memory-credential-only";
+        final String self="{\"id\":42,\"login\":\"alice\",\"email\":\"HIDDEN\"}";
+        session=new GitHubSession(prefs,()->key);profile(200,self);
+        check(new JSONObject(session.handle("token",new JSONObject().put("token",secret).put("remember",true).toString()))
+            .getJSONObject("data").getBoolean("saved"),"Remembered");
+        Map<String,String> original=new HashMap<>(data);
+        boolean[] locked={true};
+        session=new GitHubSession(prefs,()->{if(locked[0])throw new IOException();return key;});
+        verify("",423);get(ROOT,401);locked[0]=false;
+        profile(401,"HIDDEN");verify("",401);get(ROOT,401);
+        profile(200,"{\"id\":43,\"login\":\"alice\"}");verify("",409);get(ROOT,401);
+        profile(200,self);check(verify("",200).getBoolean("saved"),"Recovered saved account");
+        expect(ROOT,200,OPEN);get(ROOT,200);
+        check(original.equals(data),"Never overwrite stored login during recheck");
+        session=new GitHubSession(prefs,()->key);profile(200,self);verify("alice",200);
+    }
     static void denied() throws Exception {
         get(ROOT,401); login("alice");
         call(params(ROOT,false).put("as","bob"),401);
@@ -199,10 +244,21 @@ public class PublicTransport {
         login("alice"); expect(ROOT,403,"HIDDEN").header("Retry-After","Sun, 06 Nov 1994 08:49:37 GMT");
         check(get(ROOT,429).getInt("retryAfter")==0,"HTTP date parsed as seconds");
         login("alice"); expect(ROOT,401,"HIDDEN"); get(ROOT+FILE,401); get(ROOT,401); get(search,401);
+        verify("bob",409);
+        check(new JSONObject(session.handle("recheck","{\"as\":\"alice\",\"path\":\"/user\"}")).getInt("status")==400,"No generic transport");
+        for (int code:new int[]{0,401,403,429,503}) {profile(code,"HIDDEN"); verify("alice",code);get(ROOT,401);}
+        profile(200,"{}");verify("alice",502);get(ROOT,401);
+        profile(200,"{\"login\":\"bob\"}");verify("alice",409);get(ROOT,401);
+        profile(200,"{\"login\":\"alice\"}");check(!verify("alice",200).getBoolean("saved"),"No forced persistence");
+        expect(ROOT,200,OPEN);expect(ROOT+FILE,200,"{}");get(ROOT+FILE,200);
+        expect(search,429,"HIDDEN").header("Retry-After","45");get(search,429);
+        expect(ROOT,401,"HIDDEN");get(ROOT,401);profile(200,"{\"login\":\"alice\"}");verify("alice",200);
+        get(search,429);expect(ROOT,200,OPEN);expect(ROOT+FILE,200,"{}");get(ROOT+FILE,200);
+        profile(200,"{\"login\":\"alice\"}").changeSession=true;verify("alice",409);
         login("alice"); expect(ROOT,200,OPEN).changeSession=true; get(ROOT+FILE,409);
         expect(ROOT,200,OPEN); expect(ROOT+FILE,200,"{}").changeSession=true; get(ROOT+FILE,409);
         expect(ROOT,200,OPEN); expect(ROOT+FILE,200,"{}"); get(ROOT+FILE,200);
-        login("bob"); call(params(ROOT,false).put("as","alice"),401);
+        session.handle("logout","{}");verify("alice",409);login("bob"); call(params(ROOT,false).put("as","alice"),401);
         expect(ROOT,200,HIDDEN); get(ROOT+FILE,404);
         expect(ROOT,429,"HIDDEN").header("Retry-After","HIDDEN").header("X-RateLimit-Reset","-1");
         JSONObject r=get(ROOT,429); check(!r.has("reset") && !r.has("retryAfter"),"Invalid quota headers");
@@ -229,7 +285,7 @@ public class PublicTransport {
         SharedPreferences prefs=(SharedPreferences)java.lang.reflect.Proxy.newProxyInstance(loader,
             new Class[]{SharedPreferences.class},(p,m,a)->m.getName().equals("edit") ? editor : false);
         session=new GitHubSession(prefs,()->null);
-        denied(); routes(); filters(); redirects(); statusAndSessions();
+        denied(); routes(); filters(); redirects(); statusAndSessions();recovery(loader);
         System.out.println("PASS: publicGet, "+opened+" in-memory HTTPS requests; bearer, routes, public-only, quotas, redirects, sizes and sessions");
     }
 }

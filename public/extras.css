@@ -60,6 +60,8 @@
 #ghCode:not([hidden]) + #ghOptions {display:none;}
 #xgit-reader .xr-row input[type=checkbox] {width:18px;height:18px;margin:0;}
 #ghMsg {color:#944025;}
+#ghLogin #ghMsg.verified {color:#087650;font-weight:600;}
+:root[data-xg-theme=dark] #ghLogin #ghMsg.verified {color:#74e7b7;}
 .sync-link {background:#f1f5ff; border:1px solid #e0e8fb; color:#284879; padding:13px 15px; width:min(100%,670px); border-radius:15px; margin:12px 0; gap:7px; font-size:15px;}
 .sync-link span {color:#4e6486; font-size:13px;}
 #syncPanel {width:min(94vw,510px); height:fit-content; max-height:90dvh; overflow:auto; padding:0; border:0; border-radius:20px; color:#202942;}

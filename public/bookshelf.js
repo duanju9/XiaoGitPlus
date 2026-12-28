@@ -44,6 +44,7 @@
   async function clear() {
     generation++;
     clearTimeout(reading?.timer);
+    reading?.follow?.stop(false);
     reading = filter = null;
     if (dialog?.open) dialog.close();
     dialog?.replaceChildren();
@@ -55,7 +56,7 @@
 
   const used = items => items.reduce((n, item) => n + item.bytes, 0);
   const saved = item => new Date(item.savedAt).toLocaleString('zh-CN', {hour12: false});
-  function save(target, source, prior, overview, active) {
+  async function save(target, source, prior, overview, active) {
     const text = source?.text;
     if (typeof text !== 'string' || !text.trim() || text.includes('\0') ||
         /^\s*(?:<!doctype|<html\b|404:|bad gateway|not found\s*$|version https:\/\/git-lfs|\{\s*"(?:message|error|download_url)"\s*:)/i.test(text)) {
@@ -70,6 +71,8 @@
     if (/-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----|\b(?:gh[pousr]_|github_pat_|sk-)[\w-]{24,}/.test(text)) {
       throw new Notice('原文疑似含有密钥，不保存到书架。');
     }
+    const digest=await window.xgitResume?.digest(text);
+    if (!active()) throw new Notice('已取消保存。');
     return access(true, async (books, texts) => {
       const all = await request(books.getAll());
       const old = all.find(item => item.id === target.id);
@@ -80,7 +83,8 @@
       const unchanged = old && text === await request(texts.get(old.id));
       if (!active()) throw new Notice('已取消保存。');
       if (old?.sha && !unchanged) throw new Notice('同一提交返回的正文有变化，未替换。');
-      const item = {...target, bytes, savedAt: Math.max(Date.now(),(old?.savedAt || 0)+1), progress: unchanged ? old.progress : 0};
+      const item = {...target, bytes, savedAt: Math.max(Date.now(),(old?.savedAt || 0)+1), progress: unchanged ? old.progress : 0,
+        ...(digest?{digest}:{}),progressAt:unchanged ? old.progressAt || old.savedAt : 0};
       books.put(item);
       texts.put(text, item.id);
       return item;
@@ -156,19 +160,20 @@
 
   function checkpoint() {
     if (!reading?.timer) return;
-    const {item, progress, warning} = reading;
+    const {item, progress, progressAt, warning} = reading;
     clearTimeout(reading.timer);
     reading.timer = null;
     if (!canWrite() || !visible(item.repo)) return;
     access(true, async books => {
       const current = await request(books.get(item.id));
-      if (current?.savedAt === item.savedAt) books.put({...current, progress});
+      if (current?.savedAt === item.savedAt && !(current.progressAt>progressAt)) books.put({...current, progress, progressAt});
     }).catch(() => { warning.textContent = '暂时无法保存阅读进度'; });
   }
   window.addEventListener('pagehide', checkpoint);
   document.addEventListener('visibilitychange', () => { if (document.hidden) checkpoint(); });
 
   function layout(label, back) {
+    reading?.follow?.stop();
     checkpoint();
     reading = null;
     const title = el('strong', 'xb-title', label);
@@ -201,10 +206,16 @@
       scroll.replaceChildren(el('strong', '', repo), hint(location(item)),
         hint(`${saved(item)} 保存 · 非实时内容 · 链接需联网`), warning, copy);
       scroll.scrollTop = item.progress * (scroll.scrollHeight - scroll.clientHeight);
-      const session = reading = {item, warning, progress: item.progress};
+      const session = reading = {item, warning, progress: item.progress, placed:scroll.scrollTop};
+      session.follow=window.xgitResume?.attach({scroll,copy,doc:item,source:{text},offline:true,
+        active:()=>reading===session && visible(repo),place:y=>{session.placed=y;}});
       scroll.onscroll = () => {
         const distance = scroll.scrollHeight - scroll.clientHeight;
         if (session !== reading || distance <= 0) return;
+        // Never turn an automatic online restore into an exportable shelf mark.
+        if (scroll.scrollTop===session.placed) return;
+        session.placed=scroll.scrollTop;
+        session.progressAt=session.follow?.changedAt() || Date.now();
         session.progress = Math.min(1, Math.max(0, scroll.scrollTop / distance));
         session.timer ||= setTimeout(checkpoint, 350);
       };
@@ -213,7 +224,8 @@
 
   function card(item) {
     const title = el('strong', '', item.repo);
-    const progress = item.progress ? ` · 已读 ${Math.round(item.progress * 100)}%` : '';
+    const ratio=window.xgitResume?.progress(item) ?? item.progress;
+    const progress = ratio ? ` · 已读 ${Math.round(ratio * 100)}%` : '';
     const view = button('', () => read(item.id), 'xb-read');
     view.replaceChildren(title, el('span', '', location(item)), hint(`${saved(item)} 保存${progress}`));
     const row = el('div', 'xb-item');
@@ -236,7 +248,7 @@
           accept.disabled = cancel.disabled = false;
         }
       }, 'xb-delete');
-      const question = hint('删除此副本和阅读进度？');
+      const question = hint('删除此副本和离线进度？单独开启的教程续读记录仍会保留。');
       row.replaceChildren(el('div', 'xb-question', el('strong', '', item.repo), hint(location(item)), question,
         el('div', 'xb-actions', cancel, accept)));
       cancel.focus();
@@ -277,6 +289,7 @@
       }
       dialog.onclose = () => {
         if (dialog.open) return;
+        reading?.follow?.stop();
         checkpoint();
         reading = null;
         dialog.replaceChildren();
@@ -291,6 +304,23 @@
     open(null,{repo,ref:ref || sha,sha});
   }
   const catalog = async () => (await access(false, books => request(books.getAll()))).filter(r=>visible(r?.repo));
+  // Old shelves have only a fraction. Compare the actual original, not the
+  // current branch name, the display title, or a GitHub download URL.
+  async function localMark(id,text) {
+    if (!('indexedDB' in window)) return;
+    return access(false,async (books,texts)=>{
+      const item=await request(books.get(id));
+      if (!item || !visible(item.repo) || !(item.progress || item.progressAt)) return;
+      if (await request(texts.get(id))===text) return {progress:item.progress,at:item.progressAt || item.savedAt};
+    });
+  }
+  async function forgetProgress(id) {
+    if (!('indexedDB' in window)) return;
+    await access(true,async books=>{
+      const rows=id ? [await request(books.get(id))] : await request(books.getAll());
+      for(const item of rows) if(item && (item.progress || item.progressAt)) books.put({...item,progress:0,progressAt:0});
+    });
+  }
   // A mark carries only a digest of the exact ID + original and a fraction.
   // A moving branch such as HEAD must not transfer progress to a revised file.
   async function fingerprints(exportOnly) {
@@ -338,11 +368,11 @@
         const current=await request(books.get(book.id));
         if(!active() || generation!==stamp || !current || current.savedAt!==book.savedAt || current.progress!==book.progress)
           throw new Notice('进度或文档已变化，请重新预览。');
-        books.put({...current,progress:marks.get(digest)});count++;
+        books.put({...current,progress:marks.get(digest),progressAt:Date.now()});count++;
       }
       return count;
     });
     return {count:changes.length,summary,commit};
   }
-  window.xgitBookshelf = Object.freeze({configure, open, openRef, clear, controls, catalog, exportMarks, previewMarks});
+  window.xgitBookshelf = Object.freeze({configure, open, openRef, clear, controls, catalog, localMark, forgetProgress, exportMarks, previewMarks});
 })();

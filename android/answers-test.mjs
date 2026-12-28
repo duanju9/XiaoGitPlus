@@ -12,7 +12,7 @@ try{
  const errors=[],denied=[];page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(10000);
  page.on('console',m=>{if(m.type()==='error')console.log('webview',m.text().slice(0,180),m.location().url.slice(0,110))});
  page.on('worker',w=>console.log('worker',w.url()));
- await page.context().route('**/*',r=>{
+ await page.context().route('**/*',async r=>{
    const u=new URL(r.request().url());
    if(u.origin===base&&/^\/[\w.-]+$/.test(u.pathname)){
      if(u.pathname==='/data.json')return r.fulfill({json:[{id:'duanju9/XiaoGitPlus',title:'小Git书',desc:'GitHub 阅读器',stars:1,topics:[],imgs:[]},{id:'DemoTeam/ChartKit',title:'ChartKit',desc:'测试用图表组件',stars:20,topics:[],imgs:[]}]});
@@ -29,6 +29,11 @@ try{
      return r.fulfill({status:body?200:404,body:body||'',headers:{'Access-Control-Allow-Origin':'*'}});
    }
    if(u.hostname==='api.github.com')return r.fulfill({json:{items:[],private:false},headers:{'Access-Control-Allow-Origin':'*'}});
+   if(/^https:\/\/opengraph\.githubassets\.com\/1\/(?:duanju9\/XiaoGitPlus|DemoTeam\/ChartKit)$/.test(u.href)){
+     const req=r.request(),headers=await req.allHeaders();
+     if(req.method()==='GET' && req.resourceType()==='image' && !headers.authorization && !headers.cookie && !headers.referer)
+       return r.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="96" height="60"><rect width="96" height="60" fill="#c6d7fb"/></svg>'});
+   }
    if(r.request().resourceType()==='image'&&(u.hostname.endsWith('githubusercontent.com')||/^https:\/\/github.com\/(duanju9|DemoTeam)\.png/.test(u.href)))return r.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg"/>'});
    denied.push(u.origin);return r.abort();
  });

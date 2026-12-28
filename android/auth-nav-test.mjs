@@ -11,10 +11,14 @@ const init=()=>{
   const commit=sha=>({sha,commit:{tree:{sha},committer:{date},author:{name:'测试作者'}}});
   const root='/repos/'+id,otherRoot='/repos/'+other;
   const wire=x=>btoa(unescape(encodeURIComponent(JSON.stringify(x))));
-  window.apiCalls=[];window.missed=[];window.rejectFile=0;
+  window.apiCalls=[];window.missed=[];window.rejectFile=0;window.checks=0;window.rejectAuth=0;
   function reply(action,v){
     const ok=data=>({status:200,data,remaining:4100});
     if(action==='current')return ok({login:'reader-demo',saved:true});
+    if(action==='recheck' && v.as==='reader-demo' && Object.keys(v).join()==='as'){
+      checks++;return rejectAuth?{status:rejectAuth}:ok({login:'reader-demo',saved:true});
+    }
+    if(action==='cancel')return ok({login:'reader-demo',saved:true});
     if(action==='logout')return ok({login:''});
     if(action==='api' && v.as==='reader-demo' && v.method==='GET' && v.path.startsWith('/user/starred/'))return {status:404};
     if(action!=='publicGet'||v.as!=='reader-demo'||typeof v.raw!=='boolean'||Object.keys(v).sort().join()!= 'as,path,raw'){
@@ -77,9 +81,23 @@ await fixture(async({p,click,calls,nav})=>{
     await reader.getByText(/这是指定分支的模拟文件/).first().waitFor();assert.match(await reader.innerText(),/官方 API/);
     assert.equal(await reader.locator('img[src*="raw.githubusercontent.com"]').count(),0);await screen('read');
     await click('.xr-close');
-    for(const reject of [403,429]){
+    for(const reject of [401,403,429]){
       await p.evaluate(code=>window.rejectFile=code,reject);await button('打开指定路径').click();
       await reader.getByText(/未切换版本/).first().waitFor();assert.match(await reader.innerText(),new RegExp(String(reject)));
+      if(reject===401){
+        assert.doesNotMatch(await reader.innerText(),/已过期|退出后/);
+        const retry=()=>reader.getByRole('button',{name:'重新读取'}).click(),n=(await signed()).length;
+        assert.equal(await p.evaluate(()=>checks),0);await p.evaluate(()=>window.rejectAuth=401);
+        await retry();await reader.getByText(/未接受当前授权/).first().waitFor();
+        assert.equal((await signed()).length,n);assert.equal(await p.evaluate(()=>checks),1);await screen('denied');
+        await reader.getByRole('button',{name:'重新授权'}).click();assert.ok(await p.isChecked('#ghKeep'));
+        await click('#ghDismiss');assert.equal(await p.evaluate(()=>xgitAccount.user().login),'reader-demo');
+        await p.evaluate(()=>window.rejectAuth=0);await retry();await reader.getByText(/登录已核验，但/).first().waitFor();
+        assert.equal((await signed()).length,n+1);
+        await p.evaluate(()=>window.rejectFile=0);await retry();await reader.getByText(/这是指定分支的模拟文件/).first().waitFor();
+        assert.equal(await p.evaluate(()=>checks),3);assert.equal((await signed()).length,n+2);
+        assert.ok(await p.evaluate(()=>xgitAccount.user().saved));
+      }
       if(reject===429){
         assert.match(await reader.innerText(),/登录账号.*限额/);await screen('limit');
         const n=(await signed()).length;await reader.getByRole('button',{name:'重新读取'}).click();
@@ -91,10 +109,43 @@ await fixture(async({p,click,calls,nav})=>{
     const requests=await signed();
     for(const segment of ['/branches?','/forks?','/compare/','/git/matching-refs/heads/guide','/git/matching-refs/tags/guide'])assert.ok(requests.some(c=>c.path.includes(segment)),segment);
     assert.ok(requests.some(c=>c.path.includes('pushed%3A')));
-    const files=requests.filter(c=>c.raw);assert.equal(files.length,3);assert.ok(files.every(c=>c.path===`/repos/${id}/contents/docs/checklist.md?ref=${tip}`));
+    const files=requests.filter(c=>c.raw);assert.equal(files.length,6);assert.ok(files.every(c=>c.path===`/repos/${id}/contents/docs/checklist.md?ref=${tip}`));
+    await nav('设置');await click('[data-act=ghAccount]');await click('#ghCheck');await p.waitForSelector('#ghMsg:has-text("已核验")');
+    assert.equal(await p.evaluate(()=>checks),4);await screen('verified');await click('#ghDismiss');
     assert.deepEqual(await p.evaluate(()=>missed),[]);
     assert.deepEqual(calls.filter(s=>/^https:\/\/(?:api\.github\.com|raw\.githubusercontent\.com|github\.com\/trending)/.test(s)),[]);
     assert.ok(!await p.evaluate(()=>JSON.stringify(localStorage).includes('reader-demo')));
-    console.log('PASS signed navigator: keyword, exact, branches, fork diff, slash ref, pinned file, 403, 429 and retry pause, signed ranking; zero guest API/raw/Trending requests');
+    console.log('PASS signed navigator: 401 recheck failure/success, same commit, renewed login cancel, account controls, 403, 429 and retry pause; zero guest API/raw/Trending requests');
   }catch(e){console.error(await p.evaluate(()=>({last:apiCalls.slice(-4),missed,screen:(document.querySelector('dialog[open]')||document.body).innerText.slice(0,380)})));throw e;}
 },{init,route:r=>r.abort(),width:390});
+
+// A cold start can see a locked keystore. Retry only the visible public
+// document, not an account page, a guest request or the previous user's write.
+await fixture(async({p,calls})=>{
+  const reader=p.locator('#xgit-reader[open]'),art=p.locator('article .art canvas').first();
+  await art.waitFor();const frame=await art.elementHandle();
+  await p.evaluate(()=>xgitReader.open('test/core'));
+  await reader.getByText(/暂时读不到已保存的/).first().waitFor();
+  const retry=()=>reader.getByRole('button',{name:'重新读取'}).click();
+  await retry();await reader.getByText(/请解锁设备后重试/).first().waitFor();
+  assert.equal(await p.evaluate(()=>xgitAccount.user()),null);
+  await p.evaluate(()=>window.unlocked=true);await retry();
+  await reader.locator('.xr-copy h1').filter({hasText:'Recovered article'}).first().waitFor();
+  assert.equal(await p.evaluate(()=>xgitAccount.user()?.login),'reader-demo');
+  assert.deepEqual(await p.evaluate(()=>window.reads),['/repos/test/core/readme']);
+  assert.equal(await frame.evaluate(node=>node.isConnected),true);
+  assert.deepEqual(calls,['https://opengraph.githubassets.com/1/test/core']);
+  console.log('PASS: locked startup → explicit same-account recovery, original README once, retained cover, no anonymous API or writes');
+},{init:()=>{
+  window.reads=[];window.unlocked=false;
+  window.XGitBridge.github=(i,action,raw)=>{
+    const {as,path,method}=JSON.parse(raw);
+    const ok=data=>({status:200,data});let out={status:401};
+    if(action==='recheck' && as==='')out=unlocked?ok({login:'reader-demo',saved:true}):{status:423};
+    else if(action==='publicGet' && as==='reader-demo'){
+      reads.push(path);out=ok({type:'file',path:'README.md',encoding:'base64',content:btoa('# Recovered article\n\nPublic test document.')});
+    }else if(action==='api' && method==='GET' && path==='/user/starred/test/core')out={status:404};
+    else if(action!=='current')throw Error('Unexpected '+action);
+    queueMicrotask(()=>xgitReply(i,200,btoa(JSON.stringify(out))));
+  };
+},route:r=>r.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64')})});

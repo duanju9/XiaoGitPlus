@@ -59,6 +59,7 @@ document.addEventListener("input", e => {
 });
 window.xgitBack = () => {
   const zoom=document.querySelector('#xgZoom[open]');if(zoom){zoom.close();return true;}
+  const picker=document.querySelector('#favoritePanel.fav-picker[open]');if(picker){picker.close();return true;}
   const local=[...document.querySelectorAll('dialog.xg2[open]')].pop();
   if(local){
     if(local.dispatchEvent(new Event('cancel',{cancelable:true})))local.close();

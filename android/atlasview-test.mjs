@@ -2,6 +2,8 @@
 // classifier, public probe, assistant, favorites and reset together.
 import {fixture,build,origin} from './suite-fixture.mjs';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const appVersion=JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8')).version;
 const headers={'Access-Control-Allow-Origin':'*'};
 const init=()=>{
   const extra={};
@@ -44,7 +46,7 @@ await fixture(async({p,click,nav,calls})=>{
   const fits=async sel=>assert.ok(await p.locator(sel).first().evaluate(e=>e.scrollWidth<=e.clientWidth+1),sel+' overflows');
   const shot=async name=>p.screenshot({path:`${build}/atlas-${name}.png`});
   const send='article[data-id="sample/MintSend"]';
-  assert.equal(await p.getAttribute('meta[name=xgit-android]','content'),'2.2.0');
+  assert.equal(await p.getAttribute('meta[name=xgit-android]','content'),appVersion);
   await click('[data-xgc=filter]');await visible('atlasFilters');assert.equal(await p.locator('[data-atlas=axis]').count(),14);
   await option('框架'); await act('apply');assert.equal(await count(),0);await act('reset');assert.equal(await count(),1);
   assert.equal(requests.length,0);

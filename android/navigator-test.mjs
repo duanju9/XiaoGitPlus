@@ -81,7 +81,8 @@ await fixture(async({p,click,nav,calls})=>{
     assert.equal(await head.locator('.xgf-id').innerText(),id);assert.equal(await feed.count(),0);
     assert.equal(requests().length,before);assert.ok(calls.includes('https://api.github.com/repos/'+id));
     assert.equal(await p.inputValue('#query'),url);await check();await shot('exact');
-    await button('收藏仓库').click();assert.ok(JSON.parse(await local('xgit')).save.includes(id));
+    await button('收藏仓库').click();assert.ok(!JSON.parse(await local('xgit')).save.includes(id));
+    await p.click('#favoritePanel [data-submit]');assert.ok(JSON.parse(await local('xgit')).save.includes(id));
     await button('分支与维护版').click();await wait(versions,/社区维护版/);await check();await shot('versions');
     const showRows=async key=>{
       const first=versions.locator('.vx-list [data-version=candidate]').filter({hasText:key}).first();

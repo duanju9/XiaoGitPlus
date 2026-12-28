@@ -192,8 +192,6 @@ body.xgc-ready>dialog#xgcSheet {
   :root:not([data-reading=original]) #feed .xgc-card.xgc-brief .translated:not(:empty)+.source {display:none;}
   :root .xgc-ready #feed .xgc-card>.cover {border-radius:0; width:100%; max-height:248px;}
   #feed .xgc-card .art {position:absolute; inset:0; z-index:1;}
-  #feed .xgc-card .art>.poster+img {opacity:0;}
-  #feed .xgc-card .art img:only-child {opacity:1;}
   #feed .xgc-card .cover:hover img {transform:none;}
   #feed .xgc-card .cover>.xgv-chips {
     position:absolute; z-index:2; left:0; bottom:0; min-height:44px; min-width:44px; max-width:100%;

@@ -108,8 +108,10 @@ try {
   await click('article h3'); assert.equal(await p.innerText('#notes'), '以前的留言');
   await click('.scroll [data-act=editFavorite]'); await p.fill('#favNote','未提交的修改'); await p.evaluate(()=>xgitBack());
   await p.waitForSelector('.detail'); assert.equal((await privateData()).items['team/notes'].note,note);
-  await click('.actions [data-act="收藏"]'); assert.equal((await read()).save.includes(original[0]),false);
-  await click('.actions [data-act="收藏"]'); await click('[data-act="关闭"]');
+  await click('.actions [data-act="收藏"]');assert.deepEqual((await read()).save,original);
+  await click('#favoritePanel [data-unsave]');assert.equal((await read()).save.includes(original[0]),false);
+  await click('.actions [data-act="收藏"]');assert.equal(await p.locator('.fav-pick-list :checked').count(),2);
+  await submit();await click('[data-act="关闭"]');
   await p.waitForSelector('.fav-note'); assert.equal(await p.innerText('.fav-note'),note);
   await click('[data-fav=manage]'); await click('[data-delete]'); await submit(); await close();
   assert.deepEqual((await read()).save, original);

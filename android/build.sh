@@ -43,7 +43,6 @@ html = html.replace(' onclick="event.preventDefault()"', '').replace('href="/"',
 html = html.replace('网页版由 GitHub Pages 托管。','此非官方 Android 版内置本地页面。')
 html = html.replace('<script src="/icons.js">', '<script src="/offline.js"></script><script src="/icons.js">')
 html = html.replace('<script src="/format.js"></script>', '<script src="/format.js"></script><script src="/stream.js"></script><script src="/diagrams.js"></script>')
-html = html.replace('小Git书由 bigww41 维护','小Git书增强版由 duanju9 基于 bigww41 的小Git书维护').replace('bigww41/xiaogit/issues/new','duanju9/XiaoGitPlus/issues/new')
 html = html.replace('交给本机英中翻译服务（127.0.0.1:5178）','由内置的离线模型在本机翻译，无需另装服务').replace('服务未启动时显示原文。','首次翻译需加载内置模型，失败时保留原文，可更新系统 WebView 后重试。')
 html = html.replace('机器翻译仅供参考。', '机器翻译仅供参考。翻译组件：<a href="https://github.com/browsermt/bergamot-translator/tree/8cc5d0495479c9ec56eafafd6bcd7fb5b929ca98">Bergamot 0.4.9</a> 与 <a href="https://github.com/mozilla/firefox-translations-models">Firefox 英中模型</a>（<a href="https://www.mozilla.org/MPL/2.0/">MPL 2.0</a>，原始文件与获取地址随包提供）。')
 assert '127.0.0.1:5178' not in html and '/offline.js' in html

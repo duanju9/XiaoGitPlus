@@ -7,6 +7,19 @@ const asset = name => fs.readFileSync(`${process.argv[2]}/assets/${name}`,'utf8'
 const dom = new JSDOM(asset('index.html'),{url:'https://appassets.androidplatform.net/index.html',runScripts:'outside-only',pretendToBeVisual:true});
 const w=dom.window, d=w.document, $=s=>d.querySelector(s), $$=s=>[...d.querySelectorAll(s)];
 assert.ok($('script[src="/mobile.js"]'));
+// A bundle can contain the right assets and still receive a native 403. The
+// browser fixtures serve files directly, so check the WebView's exact paths too.
+const java = fs.readFileSync(new URL('./MainActivity.java',import.meta.url),'utf8');
+const permitted = new RegExp('^'+JSON.parse(java.match(/path\.matches\(("[^"\n]+")\)/)[1])+'$');
+const translation = new Set(java.match(/TRANSLATION_ASSETS = [^;]+;/)[0].match(/"\/[^"\n]+"/g).map(JSON.parse));
+const assetPaths = new Set(['/index.html','/github.js','/app.js','/data.json','/diagram-worker.js',...translation]);
+for (const el of $$('script[src],link[rel=stylesheet]')) assetPaths.add(el.getAttribute('src') || el.getAttribute('href'));
+for (const path of assetPaths) {
+  assert.ok(translation.has(path) || permitted.test(path),`WebView denies ${path}`);
+  assert.ok(fs.statSync(`${process.argv[2]}/assets${path}`).size,`Empty asset ${path}`);
+}
+assert.ok(!permitted.test('/unknown.js') && !permitted.test('/other/resume.js'));
+console.log(`PASS: ${assetPaths.size} packaged resources present and allowed by Android WebView`);
 w.Response=Response; w.Headers=Headers; w.TextDecoder=TextDecoder; w.scrollTo=()=>{}; w.HTMLElement.prototype.scrollIntoView=()=>{};
 w.HTMLDialogElement.prototype.showModal=function(){this.open=true}; w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'))};
 w.IntersectionObserver=class {observe(){} unobserve(){} disconnect(){}};

@@ -189,7 +189,7 @@ function allowedProject(x) {
 }
 function allowedImage(url) {
   try {
-    return !blockedText(decodeURIComponent(url));
+    return (!window.xgitCovers || !!window.xgitCovers.safe(url)) && !blockedText(decodeURIComponent(url));
   } catch {
     return false;
   }
@@ -276,6 +276,10 @@ $("#confirmErase").onclick = async () => {
     lens?.clear();
     knowledge?.clear();
     libraryDocs=[];
+    covers?.reset();
+    studio?.clear();
+    storage.removeItem('xgit.coverManual');
+    window.xgitResume?.erase();
     await window.xgitBookshelf?.clear();
     window.xgitResearch?.clear();
     $("#key").value = "";
@@ -412,16 +416,29 @@ function routeProject(kind,id,opt={}) {
   if (kind==='trial') return trials?.open(id);
   if (!x) return toast('尚未读取该仓库的资料');
   if (kind==='detail') return detail(x);
-  if (kind==='save') {
-    if (has('save',x)) { toast('已在收藏中'); return true; }
-    if(!toggle('save',x))return false;
-    if(favorites.active())favorites.refresh();
-    if(dialog.open && active?.id===x.id) {
-      dialog.querySelector('[data-act="收藏"]')?.classList.add('on');
-      const edit=dialog.querySelector('[data-act=editFavorite]');if(edit)edit.hidden=false;
+  if (kind==='save') return chooseFavorite(x);
+}
+function chooseFavorite(x) {
+  if (!x || !checkPublicCard(x) || storageIssue) {toast(storageIssue || '此项目暂时无法收藏');return false;}
+  const saved=has('save',x);
+  return favorites.choose(x.id,{saved,
+    validate(){
+      if (stopped || !checkPublicCard(x) || known(x.id)!==x || has('save',x)!==saved || (storage.xgit??null)!==committedProfile)
+        throw Error('项目或收藏已变化，请关闭后重新选择');
+    },
+    toggle:()=>toggle('save',x),
+    changed(){
+      if(dialog.open && active?.id===x.id)updateBookmark(x);
     }
-    toast('已收藏 '+x.id);return true;
-  }
+  });
+}
+function updateBookmark(x){
+  const saved=has('save',x),button=dialog.querySelector('[data-act="收藏"]');
+  if(!button)return;
+  button.title=saved?'已收藏 · 修改收藏夹':'收藏到…';
+  button.setAttribute('aria-label',button.title);button.setAttribute('aria-haspopup','dialog');
+  button.setAttribute('aria-pressed',String(saved));button.classList.toggle('on',saved);
+  dialog.querySelector('[data-act=editFavorite]').hidden=!saved;
 }
 function visibleCards() {
   const shown=new Set();
@@ -434,6 +451,7 @@ function visibleCards() {
 }
 const navigation={storage,toast,stopped:()=>stopped,readOnly:!!storageIssue,allowed,blocked:blockedText,
   known,check:checkPublicCard,accept:acceptPublicCard,run:routeProject,
+  illustrations:rememberCover,
   projects:()=>[...db.values()].filter(x=>publicCard(x) && visibleRepo(x.id)),
   api:(path,{signal}={})=>api(path,undefined,signal),changed:refreshPortraits};
 const versions=window.xgitVersions?.create(navigation);
@@ -474,7 +492,19 @@ if (atlas) window.addEventListener('storage', e=>{
 if (atlas) window.addEventListener('pageshow', e=>{
   if (e.persisted && !stopped) { lens.reload(); refreshPortraits(); }
 });
-const favorites = window.xgitFavorites.createView({storage, getProjects:favoriteProjects, draw, esc, icon, toast, atlas, stopped:()=>stopped,
+const studio=window.xgitStudio?.create({storage,readOnly:!!storageIssue,stopped:()=>stopped,
+  projects:()=>favoriteProjects().filter(x=>allowedProject(x) && !blockedText(x.zh)),
+  folders:()=>favorites.folderList(), changed:()=>favorites.refresh(),
+  allowed, blocked:blockedText, saveFile:window.xgitBackup?.saveFile,
+  extend:horizon ? keyword=>horizon.extend({},keyword) : undefined,
+  model(){
+    let origin;
+    try {origin=new URL(state.url||defaultBase).origin;}catch{return null;}
+    return hasModelKey() && used()<state.budget ? {origin,model:state.model||'deepseek-flash',revision:state.configVersion} : null;
+  },
+  review:messages=>ai('组合方案复核','',messages),
+});
+const favorites = window.xgitFavorites.createView({storage, getProjects:favoriteProjects, draw, esc, icon, toast, atlas, studio, stopped:()=>stopped,
   aliases:x=>[...(finder?.aliases(x.id)||[]),translations.get(x.desc?.trim()) || '']});
 const discovery = window.xgitDiscovery?.create({storage,toast,stopped:()=>stopped,
   enabled:()=>state.personal,refresh:forgetRankedFeeds});
@@ -773,7 +803,7 @@ window.xgitLab=Object.freeze({pick:pickProject,sync:updatePicks,ask(repo){
 }});
 const periods = {daily:'今日',weekly:'本周',monthly:'本月'};
 let trendPeriod='daily';
-const trendCache=new Map();
+const trendCache=new Map(),publicTrends=new WeakSet();
 const officialReads=()=>window.xgitAccount?.requiresApi?.();
 async function trending(period,refresh=false){
   const accountStamp=window.xgitAccount?.epoch?.();
@@ -795,6 +825,7 @@ async function trending(period,refresh=false){
       stars:Number(row.stars)||0,lang:String(row.lang||prev?.lang||''),branch:prev?.branch||'HEAD',topics:prev?.topics||[],imgs:prev?.imgs||[],
       trendRank:i+1,gain:Number.isSafeInteger(row.gain)?row.gain:null};
     if(!allowedProject(item))continue;
+    publicTrends.add(item);
     if(!prev)putProject(item);
     rows.push(item);
   }
@@ -1030,15 +1061,17 @@ $("#labDepth").onchange=()=>{
   if($('#labDepth').value==='normal')forgetSources();
   invalidateEvidence();
 };
-window.addEventListener('xgit-account-changed',()=>{
+window.addEventListener('xgit-account-changed',event=>{
   if(turns.length||sending||incomplete||labSources.size)resetLab();
   closeLibrary();feedRequest?.abort();feedRequest=null;
+  // Restoring a temporarily unavailable key stays within the signed-in
+  // picture policy; unlike a login change it does not invalidate public art.
+  if(!event.restored){resetArt();covers?.reset();}
   versions?.close();finder?.resetSession();
   feeds.clear();trendCache.clear();followPages.clear();
   epoch++;busy=false;loadError='';
   if(finding || isTrending())render(true,true);
   const label=$('#githubChannel');if(label)label.textContent=window.xgitAccount.channel();
-  if(officialReads())for(const img of document.querySelectorAll('.art img,.media img'))if(!showPicture(img.src))img.remove();
 });
 $("#labCheck").onclick=()=>runLab('check');
 $("#labRefresh").onclick=()=>runLab('refresh');
@@ -1900,42 +1933,50 @@ function menu() {
 const poster = (x) =>
   `<div class="poster" style="--paint:${["#6355ed", "#0c9d97", "#ec7551", "#1762ba", "#272933", "#be5199"][x.id.length % 6]}">${icon({ 硬件: "cpu", 游戏: "gamepad-2", 效率: "file-text", 设计: "pen-tool", 趣味: "audio-lines" }[x.cat] || "code-xml")}${esc(name(x))}</div>`;
 const showPicture=url=>!officialReads() || !/^https:\/\/(?:raw\.githubusercontent\.com\/|(?:www\.)?github\.com\/[^/]+\/[^/]+\/(?:raw|blob)\/|api\.github\.com\/)/i.test(url);
-const pic = (x) =>
-  x.imgs.length && showPicture(x.imgs[0]) && !privateListing()
-    ? poster(x) +
-      `<img src="${esc(x.imgs[0])}" loading="lazy" alt="" referrerpolicy="no-referrer">`
-    : poster(x);
-document.addEventListener(
-  "load",
-  (e) => {
-    if (e.target.matches?.(".art img"))
-      e.target.previousElementSibling?.remove();
-  },
-  true,
-);
+const cookieFree=!!window.XGitBridge && location.origin==='https://appassets.androidplatform.net';
+const covers=window.xgitCovers?.create({seeds:seed,allowed,privateListing,official:officialReads,storage,
+  cookieFree,social:x=>cookieFree && ['发现','热榜','搜索'].includes(page) && !privateListing() &&
+    !placeholders.has(x) && (seed.includes(x)||x.repoId||isTrending()&&publicTrends.has(x)) && checkPublicCard(x) ? 'https://opengraph.githubassets.com/1/'+x.id : '',
+  permit:url=>showPicture(url) && allowedImage(url),stopped:()=>stopped});
+function rememberCover(repo,urls){
+  if (!covers || stopped || privateListing() || officialReads()) return;
+  covers.remember(repo,urls);
+  const x=known(repo),pictures=x && covers.options(x);
+  if (!pictures?.some(p=>p.source==='README 配图')) return;
+  for(const article of feed.querySelectorAll('article[data-id]')){
+    if(article.dataset.id!==x.id)continue;
+    const art=article.querySelector('.art'),layer=art?.querySelector('.xci-layer');
+    if(art && (!layer || layer.dataset.xciSource==='GitHub 预览' || layer.dataset.xciState==='error'))covers.mount(art,x,pictures);
+  }
+  if(dialog.open && active?.id===x.id && !dialog.querySelector('.media .xci-image'))media(active);
+}
+let artRequest=new AbortController();
+function resetArt(redrawing=false) {
+  observer.disconnect();artRequest.abort();artRequest=new AbortController();covers?.release(false,redrawing);
+}
+const scanArt=()=>!stopped && page!=='搜索' && !privateListing() && !officialReads() && !finding && !poolId &&
+  !compact?.mobile?.() && !covers?.limited() && navigator.onLine!==false;
 const observer = new IntersectionObserver(
   (entries) =>
     entries.forEach(async (e) => {
       // Do not spend two core API calls on every missing, decorative cover.
-      if (!e.isIntersecting || !e.target.isConnected || privateListing() || officialReads()) return;
+      if (!e.isIntersecting || !e.target.isConnected || !scanArt()) return;
       const el = e.target,
         x = db.get(el.closest("article").dataset.id);
       observer.unobserve(el);
       if (!x || x.loaded || x.pending) return;
+      const {signal}=artRequest,stamp=window.xgitAccount?.epoch?.();
       x.pending = true;
       try {
-        x.imgs = (await api(
+        const urls = await api(
           "/images?id=" +
             encodeURIComponent(x.id) +
             "&b=" +
-            encodeURIComponent(x.branch),
-        )).filter(allowedImage);
-        if (x.imgs.length) {
-          for (const a of feed.querySelectorAll("article"))
-            if (a.dataset.id === x.id)
-              a.querySelector(".art").innerHTML = pic(x);
-        }
-        x.loaded = true;
+            encodeURIComponent(x.branch),undefined,signal,
+        );
+        if (signal.aborted || !el.isConnected || stamp!==window.xgitAccount?.epoch?.() || !scanArt()) return;
+        rememberCover(x.id,urls);
+        if (!covers?.options(x).length) x.loaded = true;
       } catch {
       } finally {
         delete x.pending;
@@ -1986,7 +2027,7 @@ function firstPage(query) {
 }
 let visibleList=[];
 function draw(items) {
-  observer.disconnect();
+  resetArt(true);
   impressions.disconnect();
   list = favorites.active() ? items : items.filter((x) => x && !has("hide", x));
   // Keep the unfiltered pool for pagination, snapshots and deduplication.
@@ -2034,7 +2075,7 @@ function drawBatch(items, count, offset) {
   } else grid.innerHTML = '<div class="col"></div>'.repeat(count);
   feed.append(grid);
   const heights = Array(count).fill(0);
-  const fetchArt=!privateListing() && !finding && !poolId && !compact?.mobile?.();
+  const fetchArt=scanArt();
   items.forEach((x, position) => {
     const i = offset + position;
     let col = heights.indexOf(Math.min(...heights)),
@@ -2044,7 +2085,7 @@ function drawBatch(items, count, offset) {
     if (mixed) h = 0.92;
     container.insertAdjacentHTML(
       "beforeend",
-      `<article data-id="${esc(x.id)}" tabindex="0"><div class="cover" style="aspect-ratio:1/${h}"><div class="art">${pic(x)}</div><div class="tag row">${icon("star")}${stars(x)}</div>${btn("不感兴趣", "eye-off", "", "dots")}<span class="repo">${page === "热榜" ? "#" + (i + 1) + "  " : ""}${esc(name(x))}</span></div>${projectText(x, "h3")}<div class="meta">${authorButton(x)}${btn("点赞", "heart", has("like", x) ? "已赞" : "", "push " + (has("like", x) ? "on" : ""))}</div></article>`,
+      `<article data-id="${esc(x.id)}" tabindex="0"><div class="cover" style="aspect-ratio:1/${h}"><div class="art">${poster(x)}</div><div class="tag row">${icon("star")}${stars(x)}</div>${btn("不感兴趣", "eye-off", "", "dots")}<span class="repo">${page === "热榜" ? "#" + (i + 1) + "  " : ""}${esc(name(x))}</span></div>${projectText(x, "h3")}<div class="meta">${authorButton(x)}${btn("点赞", "heart", has("like", x) ? "已赞" : "", "push " + (has("like", x) ? "on" : ""))}</div></article>`,
     );
     if(isTrending()){
       const art=container.lastChild;
@@ -2057,8 +2098,9 @@ function drawBatch(items, count, offset) {
     if (finding) finder.decorate(container.lastChild,x);
     compact?.decorate(container.lastChild,x);
     if (state.recording) impressions.observe(container.lastChild);
-    if (fetchArt && !x.imgs.length && !x.loaded && !seed.includes(x))
-      observer.observe(container.lastChild.querySelector(".art"));
+    const art=container.lastChild.querySelector('.art'), pictures=covers?.options(x);
+    if (pictures?.length) covers.mount(art,x,pictures);
+    else if (fetchArt && !x.imgs.length && !x.loaded && !seed.includes(x)) observer.observe(art);
   });
 }
 // AI proposes data only. The same local functions query and rank every saved board.
@@ -2394,6 +2436,7 @@ async function loadTrending(refresh=false){
   }finally{if(stamp===epoch){busy=false;footer();}}
 }
 function render(restoring = false,accountChange=false) {
+  resetArt();
   feedRequest?.abort();feedRequest=null;
   if(finding)finder.stop();
   finding=false;
@@ -2606,7 +2649,8 @@ function render(restoring = false,accountChange=false) {
         ? tagChips(pins)
         : "<p>在项目详情中点击标签旁的书签即可收藏。</p>";
     else {
-      topbar.insertAdjacentHTML('beforeend', '<section id="favoriteTools" aria-label="本机收藏整理"></section>');
+      topbar.insertAdjacentHTML('beforeend', '<section id="resumeRecent" aria-label="最近在读"></section><section id="favoriteTools" aria-label="本机收藏整理"></section>');
+      window.xgitResume?.recent($('#resumeRecent'));
       favorites.mount($('#favoriteTools'), restoring?.detail);
     }
   } else if (page === "设置") settings();
@@ -2831,18 +2875,23 @@ function goto(p, section = 0) {
   render();
 }
 function media(x = active) {
-  $(".media").dataset.project = x.id;
-  $(".media").innerHTML =
-    (x.imgs.length && showPicture(x.imgs[index]) && !privateListing()
-      ? `<img src="${esc(x.imgs[index])}" referrerpolicy="no-referrer">`
-      : poster(x)) +
-    (x.imgs.length > 1 && !privateListing()
+  covers?.release(true);
+  const root=$('.media'),pictures=covers?.options(x)||[];
+  if (index>=pictures.length) index=0;
+  root.innerHTML = poster(x) +
+    (pictures.length > 1
       ? btn("上一张", "chevron-left", "", "prev") +
         btn("下一张", "chevron-right", "", "next")
       : "") +
     (x.id === "commaai/openpilot"
-      ? `<a target="_blank" rel="noopener" href="https://youtu.be/${["NmBfgOanCyk", "VHKyqZ7t8Gw", "SUIZYzxtMQs"][index]}">观看演示 ↗</a>`
+      ? `<a target="_blank" rel="noopener noreferrer">观看演示 ↗</a>`
       : "");
+  const pick=i=>{
+    index=i;
+    const video=root.querySelector('a');
+    if (video) video.href='https://youtu.be/'+['NmBfgOanCyk','VHKyqZ7t8Gw','SUIZYzxtMQs'][pictures[i]?.pos ?? 0];
+  };
+  pick(index);covers?.mount(root,x,pictures,true,index,pick);
   icons();
 }
 function detail(x, restored = false) {
@@ -2866,14 +2915,16 @@ function detail(x, restored = false) {
 function renderDetail(x) {
   dialog.innerHTML = `<div class="detail"><div class="media"></div><div class="info"><div class="row">${authorButton(x)}${btn("follow", "", has("follow", x) ? "已关注" : "+ 关注", "primary push")}${btn("关闭", "x")}</div>
  <div class="scroll"><div id="authorPreview" hidden></div><small>${esc(x.id)}</small>${readingBar}${projectText(x, "h2")}<div id="detailTags">${detailTags(x)}</div>
- <p class="muted">★ ${placeholders.has(x) ? '—' : x.stars.toLocaleString()}　 ·　 ${esc(x.lang || "未标注语言")}</p>${rankingHint(x)}
+ <p class="muted">★ ${placeholders.has(x) || x.starsUnknown ? '—' : x.stars.toLocaleString()}　 ·　 ${esc(x.lang || "未标注语言")}</p>${rankingHint(x)}
   ${labActions(x)}<div class="row wrap"><button class="pill" data-act="ghRead">查看 GitHub</button>${btn("explain", "sparkles", "AI 解读", "pill")}<button class="pill" data-act="editFavorite" ${has('save',x) ? '' : 'hidden'}>整理收藏</button>
   <button class="pill" data-act="watch" data-watch="${esc(x.id)}">${inbox.detailLabel(x.id)}</button>
   ${reports?btn('study','notebook-text','项目研究卡','pill'):''}${trials?btn('tryProject','list-checks','项目试用','pill'):''}${knowledge?btn('projectNotes','library','知识库','pill'):''}</div><div id="rankControls"></div><div id="matchControls"></div>
  <div id="explanation" aria-live="polite"></div><hr><h3>本机留言</h3><small>仅自己可见，尚未接入共享评论</small><div id="notes"></div></div>
  <div class="actions"><input id="note" maxlength="500" placeholder="写留言，回车保存">${btn("发送", "send")}${btn("点赞", "heart", "", has("like", x) ? "on" : "")}${btn("收藏", "bookmark", "", has("save", x) ? "on" : "")}${btn("分享", "share-2")}</div></div></div>`;
+  updateBookmark(x);
   syncReading();
   notes(x);
+  if (publicCard(x)) window.xgitResume?.project(dialog.querySelector('.scroll > small'),x.id);
   if (atlas && publicCard(x)) $('#detailTags').before(atlas.card(x,true));
   if (versions && publicCard(x) && allowed(x.id)) {
     const preferred=versions.preferred(x.id);
@@ -2918,7 +2969,7 @@ function settings() {
  <label>每日 Token 预算（达到后暂停新请求）<input type="number" min="1" id="budget" value="${state.budget}"></label>
  <h3>推荐排序偏好</h3>${pref.map((p, i) => `<label>${p}　<input type="range" value="${state.weights[i]}" id="w${i}" oninput="this.nextElementSibling.value=this.value+'%'"><output>${state.weights[i]}%</output></label>`).join("")}
  <h3>推荐系统提示词</h3><textarea id="prompt" rows="4">${esc(state.prompt)}</textarea>
- <div class="row">${btn("applyBottom", "", "保存设置", "primary")}${btn("test", "", "保存并测试连接", "pill")}${btn("reset", "", "恢复默认提示词", "pill")}${btn("unhide", "", "恢复屏蔽项目 (" + state.hide.length + ")", "pill")}</div>
+ <div class="row wrap">${btn("applyBottom", "", "保存设置", "primary")}${btn("reset", "", "恢复默认提示词", "pill")}${btn("unhide", "", "恢复屏蔽项目 (" + state.hide.length + ")", "pill")}</div>
  <h3>调用记录 · 今天已用 ${used()} Token</h3>${
    state.logs
      .slice(-10)
@@ -2981,6 +3032,8 @@ function settings() {
   $("#showGuide").onclick = showGuide;
   $("#showNotice").onclick = () => notice.showModal();
   $("#clearData").onclick = () => erase.showModal();
+  window.xgitResume?.settings($('#recording').closest('label').nextElementSibling);
+  covers?.settings($('.xrp-settings') || $('#recording').closest('label').nextElementSibling);
   function updateControls() {
     $("#startup").disabled = !state.recording;
     $("#autoAI").disabled = !state.recording || !state.personal;
@@ -3185,13 +3238,8 @@ document.addEventListener(
   "error",
   (e) => {
     const el = e.target;
-    if (el.tagName !== "IMG") return;
-    const art = el.closest("article");
-    if (el.closest(".art"))
-      el.parentElement.innerHTML = poster(db.get(art.dataset.id));
-    else if (el.closest(".media")) el.outerHTML = poster(db.get(el.closest(".media").dataset.project));
-    else el.style.display = "none";
-    icons();
+    // The cover controller owns its still, retries and fallback illustration.
+    if (el.tagName === "IMG" && !el.classList.contains('xci-image')) el.style.display = "none";
   },
   true,
 );
@@ -3319,7 +3367,7 @@ document.onclick = async (e) => {
         x,
       );
     if (e.target === dialog) return dialog.close();
-    if (e.target.matches(".media img")) {
+    if (e.target.matches(".media img,.media canvas.xci-image")) {
       record("picture", active);
       return e.target.classList.toggle("zoom");
     }
@@ -3369,14 +3417,16 @@ document.onclick = async (e) => {
     }
     if (a === "关闭") dialog.close();
     if (a === "上一张" || a === "下一张") {
+      const count=covers?.options(x).length || 0;
+      if (!count) return;
       index =
-        (index + (a === "上一张" ? -1 : 1) + x.imgs.length) % x.imgs.length;
+        (index + (a === "上一张" ? -1 : 1) + count) % count;
       media();
     }
-    if (["点赞", "收藏", "follow"].includes(a)) {
-      let k = { 点赞: "like", 收藏: "save", follow: "follow" }[a];
+    if (a === '收藏') return chooseFavorite(x);
+    if (["点赞", "follow"].includes(a)) {
+      let k = { 点赞: "like", follow: "follow" }[a];
       if (!toggle(k, x)) return;
-      if (k === 'save' && dialog.open) dialog.querySelector('[data-act=editFavorite]').hidden = !has(k,x);
       if (k === "follow") {
         b.textContent = has(k, x) ? "已关注" : "+ 关注";
         $(".scroll").scrollTop = 0;
@@ -3390,11 +3440,16 @@ document.onclick = async (e) => {
       showShare(x);
     }
     if (a === "发送") {
-      let t = $("#note").value.trim();
+      const t = $("#note").value.trim();
       if (!t) return;
+      const before=state.comments[x.id],previous=state.extra[x.id];
       remember(x);
-      (state.comments[x.id] ??= []).push(t);
-      persist();
+      state.comments[x.id]=[...(before||[]),t];
+      if (!persist()) {
+        if (before) state.comments[x.id]=before; else delete state.comments[x.id];
+        if (previous) state.extra[x.id]=previous; else delete state.extra[x.id];
+        return;
+      }
       record("note", x);
       notes();
       $("#note").value = "";
@@ -3497,6 +3552,7 @@ document.onclick = async (e) => {
   }
 };
 dialog.onclose = () => {
+  covers?.release(true);
   document.body.append($("#toast"));
   if (!active) return;
   finishRead();
@@ -3712,7 +3768,7 @@ function start() {
       more(true);
     if (last.detail && list.some((x) => x.id === last.detail)) {
       detail(db.get(last.detail), true);
-      if (last.index < active.imgs.length) {
+      if (last.index < (covers?.options(active).length||0)) {
         index = last.index;
         media();
       }
@@ -3867,8 +3923,7 @@ if(mobile&&window.xgitSyncInit){
         const input=$('#w'+i);if(input&&+input.value===oldWeights[i]){input.value=weight;input.nextElementSibling.value=weight+'%';}
       });
       if (dialog.open && active) {
-        dialog.querySelector('[data-act="收藏"]').classList.toggle('on', has('save',active));
-        dialog.querySelector('[data-act=editFavorite]').hidden = !has('save',active);
+        updateBookmark(active);
       }
       if (favorites.active()) favorites.refresh();
       else if(!dialog.open&&!lab.open&&!(page==='收藏'&&mode===2)&&['收藏','我的','浏览历史'].includes(page))render();

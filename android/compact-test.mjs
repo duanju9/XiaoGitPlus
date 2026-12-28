@@ -69,7 +69,7 @@ function unit() {
     assert.equal(article.querySelectorAll('.xgc-poster').length,1);
     assert.equal(article.querySelector('img,[onload]'),null);
     assert.equal($('.xgc-byline').textContent,x.id);
-    tap('actions'); assert.equal($('#xgcSheet [data-xgc=save]').textContent,'取消本机收藏');
+    tap('actions'); assert.equal($('#xgcSheet [data-xgc=save]').textContent,'修改收藏夹');
     assert.equal($('#xgcSheet [data-xgc=pick]').textContent,'取消对比'); tap('share');
     tap('actions'); tap('ask'); tap('actions'); tap('versions');
     assert.deepEqual(calls.splice(0),[['分享',x.id],['labAsk',x.id],['versions',x.id]]);
@@ -157,17 +157,20 @@ if (process.argv[2]) {
     await tap('filter'); await p.waitForSelector('#atlasFilters[open]'); await back();
     await click('[data-xgc=kind][data-kind="框架"]'); await p.waitForSelector('[data-atlas=reset]');
     assert.equal(await p.innerText('.xgc-badge'),'1'); await shot('kind'); await click('[data-atlas=reset]');
-    // A later successful image must cover the face. A subsequent error must
-    // reveal it again without creating another article, subscription or URL.
+    // Replace only the real cover controller's layer, not the card. The
+    // transport, retry and failure paths are exercised in covers-test.mjs.
     await p.locator(project+' .art').evaluate(node=>{
-      const image=new Image(); node.append(image);
+      const layer=document.createElement('div'),image=new Image();
+      layer.className='xci-layer';image.className='xci-image';layer.append(image);node.append(layer);
       image.src='data:image/svg+xml,'+encodeURIComponent('<svg width="8" height="8" xmlns="http://www.w3.org/2000/svg"><rect width="8" height="8" fill="navy"/></svg>');
     });
-    await p.waitForSelector(project+' .art img:only-child');
-    await p.locator(project+' .art img').evaluate(image=>{image.src='data:image/png,invalid';});
-    await p.waitForSelector(project+' .art img',{state:'detached'});
+    await p.waitForSelector(project+' .art .xci-image');
+    assert.ok(!await visible(project+' .xgc-poster'));
+    await p.locator(project+' .art .xci-image').evaluate(image=>image.closest('.xci-layer').remove());
     assert.ok(await visible(project+' .xgc-poster'));
     await actions(); await shot('actions'); await tap('save');
+    assert.deepEqual(await p.evaluate(()=>JSON.parse(localStorage.xgit).save),[]);
+    await click('#favoritePanel [data-submit]');
     assert.deepEqual(await p.evaluate(()=>JSON.parse(localStorage.xgit).save),[samples[0].id]);
     await actions(); await tap('share'); await p.waitForSelector('#share[open]'); await back();
     await actions(); await tap('ask'); await p.waitForSelector('#research[open]'); await back();

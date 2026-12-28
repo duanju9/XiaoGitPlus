@@ -253,7 +253,7 @@ function createGitHub({fetch=globalThis.fetch,activate=async()=>({})}={}) {
   let generation=0,token='',login='',accountId=null,device=null,index=null,syncBusy=false;
   const requests=new Set();
   const proofs=new Map(),pauses=new Map();
-  let unauthorized=false;
+  let unauthorized=false,readGeneration=0;
   function reset() {
     generation++;device=null;index=null;
     proofs.clear();pauses.clear();unauthorized=false;
@@ -296,6 +296,7 @@ function createGitHub({fetch=globalThis.fetch,activate=async()=>({})}={}) {
   }
   async function publicRequest(gen,path,route,raw=false) {
     valid(gen);
+    const epoch=readGeneration;
     if(!token || !login || unauthorized)return {status:401,data:false};
     const bucket=route.kind==='search'?'search':'core',paused=pauses.get(bucket);
     if(paused?.until>Date.now())return {status:429,data:false,...paused.info,retryAfter:Math.ceil((paused.until-Date.now())/1000)};
@@ -308,7 +309,7 @@ function createGitHub({fetch=globalThis.fetch,activate=async()=>({})}={}) {
       // Manual mode exposes the first HTTP status; never fetch Location or Link.
       const res=await fetch(API+path,{method:'GET',headers,signal:ctrl.signal,credentials:'omit',cache:'no-store',
         referrerPolicy:'no-referrer',redirect:'manual'});
-      valid(gen);
+      valid(gen);requireThat(epoch===readGeneration,409);
       requireThat(!res.redirected && (!res.url || res.url===new URL(API+path).href),403);
       info=publicHeaders(res.headers);
       const limited=info.remaining===0 || info.retryAfter!==undefined;
@@ -374,7 +375,7 @@ function createGitHub({fetch=globalThis.fetch,activate=async()=>({})}={}) {
     requireThat(matches(/^[a-zA-Z0-9_.-]{12,512}$/,value),401);
     const {data}=await send(gen,'/user','GET',undefined,value,gist);
     valid(gen);requireThat(matches(LOGIN,data?.login),401);
-    if(gist && expected && (!same(data.login,expected)||(accountId!==null&&accountId!==data.id))){reset();throw new Failure(409);}
+    if(expected && (!same(data.login,expected)||(accountId!==null&&accountId!==data.id))){reset();throw new Failure(409);}
     reset();token=value;login=data.login;accountId=positive(data.id)?data.id:null;
     return current();
   }
@@ -527,14 +528,23 @@ function createGitHub({fetch=globalThis.fetch,activate=async()=>({})}={}) {
       const gen=generation;
       switch(action){
         case 'current':return current();
+        case 'recheck':{
+          only(p,['as']);requireThat(login && token && p.as===login,409);
+          const epoch=readGeneration;
+          const {status,data}=await send(gen,'/user');
+          valid(gen);requireThat(epoch===readGeneration,409);
+          requireThat(status===200 && matches(LOGIN,data?.login),502);
+          requireThat(same(login,data.login) && (accountId===null || accountId===data.id),409);
+          readGeneration++;proofs.clear();unauthorized=false;return current();
+        }
         case 'cancel':reset();return current();
         case 'logout':clear();return current();
-        case 'token':only(p,['token','remember']);reset();return await connect(generation,p.token);
+        case 'token':only(p,['token','remember']);reset();return await connect(generation,p.token,false,login);
         case 'begin':return await begin(p);
         case 'activate':case 'poll':return await deviceAction(action,p,gen);
         case 'publicGet':{
           requireThat(token&&login&&p.as===login,401);
-          const result=await publicGet(gen,p);valid(gen);return result;
+          const epoch=readGeneration,result=await publicGet(gen,p);valid(gen);requireThat(epoch===readGeneration,409);return result;
         }
         case 'api':case 'syncList':case 'syncRead':case 'syncWrite':{
           requireThat(token&&login&&p.as===login,401);

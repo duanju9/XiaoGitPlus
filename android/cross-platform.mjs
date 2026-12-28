@@ -77,6 +77,14 @@ try{
     await p.waitForSelector('#feed article');
     assert.equal(await p.locator('body>aside').isVisible(),!small);
     assert.ok(await p.evaluate(()=>!!(window.xgitFinder && window.xgitVersions && window.xgitHorizon && window.xgitCompact && window.xgitEnrich && window.xgitReader.openRef)));
+    const missing=await p.evaluate(()=>[
+      'xgitStudio.create','xgitBlueprint.analyze','xgitBlueprint.review','xgitBlueprint.brief','xgitResume.attach','xgitCovers.create'
+    ].filter(api=>{
+      const [module,method]=api.split('.');
+      return typeof window[module]?.[method]!=='function';
+    }));
+    assert.deepEqual(missing,[],`${name}: missing or non-callable APIs: ${missing.join(', ')}`);
+    console.log(`PASS: ${name} staged studio, blueprint, resume and cover APIs`);
     if(small)await click('[data-xgc=search]');
     await p.fill('#query','https://github.com/cross/sample.git?view=tmp');await p.press('#query','Enter');
     await p.locator('.xgf-head').getByRole('button',{name:'分支与维护版'}).click();
@@ -100,7 +108,15 @@ try{
       await p.emulateMedia({colorScheme:'dark'});await p.waitForSelector('html[data-xg-theme=dark]');
       await p.screenshot({path:android+'/assistant-wide.png'});await p.emulateMedia({colorScheme:'light'});
     }
-    await click('[data-assist=close]');await navigate(p,'设置');
+    await click('[data-assist=close]');await navigate(p,'收藏');
+    for(const action of ['[data-fav=studio]','[data-xs=analyze]','[data-xs=compose]','[data-xs=brief]'])await click(action);
+    const handoff=await p.inputValue('#xgit-studio textarea.xs-text');
+    assert.match(handoff,/https:\/\/github.com\/demo\/(?:from-phone|receiver)/);
+    assert.doesNotMatch(handoff,/platform-private|演示用跨端记录/);
+    for(let i=0;i<4;i++)await click('#xgit-studio [data-xs=back]');
+    assert.equal(await p.evaluate(()=>localStorage.getItem('xgit.studio.v1')),null);
+    console.log(`PASS: ${name} favorites → offline agent brief, no storage writes`);
+    await navigate(p,'设置');
     for(const key of ['#horizonSettings','#atlasSettings','[data-finder-settings]','.vx-settings'])assert.ok(await p.locator(key).isVisible());
     assert.equal(await p.locator('#androidUpdate').count(),name==='Android'?1:0);
     await click('[data-xga-theme=dark]');await click('#xgTransfer>summary');

@@ -237,7 +237,7 @@ async function publicSession(){
   await get(read,401);pub(root,hidden,{token:bob});await get(read,404,{as:'bob'});done();
 }
 async function publicFailures(){
-  const {get,pub,login,done}=fixture();await login();
+  const {get,pub,login,done,expect,call}=fixture();await login();
   for(const [loc,expected] of [[api+'/repositories/42','/repositories/42'],['/repos/bob/renamed','/repos/bob/renamed'],
     ['https://api.github.com.evil.invalid/repos/a/b'],['https://api.github.com@invalid/repos/a/b'],['//api.github.com/repos/a/b'],
     ['/repos/a/..'],['/repos/a/b/readme'],['/repositories/42?token=x'],['/user']]){
@@ -260,7 +260,18 @@ async function publicFailures(){
   pub(root,meta,{headers:{'X-RateLimit-Remaining':'0'}});await get(root);await get(read,429);
   await login();pub(root,meta,{headers:{'Retry-After':'60'}});await get(read,429);await get(read,429);
   await login();pub(root,hidden,{status:429});await get(read,429);await get(root,429);
-  await login();pub(root,hidden,{status:401});await get(read,401);await get(search(),401);done();
+  await login();pub(root,hidden,{status:401});await get(read,401);await get(search(),401);
+  const check=code=>call('recheck',{as:'alice'},code);
+  await call('recheck',{as:'bob'},409);await call('recheck',{as:'alice',path:'/gists'},400);
+  for(const status of [401,403,429,503]){expect('/user',hidden,{status});await check(status);await get(read,401);}
+  expect('/user',{...profile,id:99});await check(409);await get(read,401);
+  expect('/user',profile);assert.deepEqual(await check(200),{login:'alice',saved:false});
+  pub(root,meta);pub(read,{});await get(read);
+  pub(search(),hidden,{status:429});await get(search(),429);
+  let release;const wait=new Promise(r=>release=r);
+  pub(read,hidden,{status:401,wait});const old=get(read,409);
+  expect('/user',profile);await check(200);release();await old;await get(search(),429);
+  pub(root,meta);pub(read,{});await get(read);done();
 }
 async function secretGist(){
   const {expect,call,login,done}=fixture();await login();
