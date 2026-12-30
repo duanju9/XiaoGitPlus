@@ -8,6 +8,7 @@
   const sensitive=/\b(?:gh[oprsu]_\w+|github_pat_\w+|sk-[\w-]{8,}|password|api[ _-]?key|secret|token|bearer|authorization)\b|密钥|口令|密码|[\p{Cc}\p{Cf}]/iu;
   const words=new Map(Object.entries({翻译:'translation',安卓:'android',音乐:'music',视频:'video',音频:'audio',图片:'image',本机:'local',离线:'offline',笔记:'notes',语音识别:'speech recognition',大模型:'llm',知识库:'knowledge base',数据库:'database',人工智能:'ai',文档:'docs',阅读:'reader'}));
   for(const word of [...words.values()])words.set(word,word);
+  words.set('多智能体协作','multi-agent');
   // Consume compound phrases before single labels (AI 改造 is not the AI field).
   // A missing tag never establishes the opposite claim, e.g. a CPU-only build.
   const costs=[
@@ -141,6 +142,9 @@
     for(const [value,re] of costs)take('cost',value,re);
     if(negative.test(rest))return null;
     rest=rest.replace(docsRequest,(_,before,after)=>{add('docs','中文文档',!!(before||after));return ' ';});
+    // Teamwork is a capability, not one particular repository type. Frameworks,
+    // desktop workbenches and agent runtimes can all provide it.
+    take('keyword','多智能体协作',/(?:(?:多(?:个)?|并行|协作|协同)\s*(?:ai\s*)?(?:编码|编程)?\s*(?:智能体|代理|agents?\b)(?:\s*(?:相互)?(?:协作|协同|合作|团队|编排|并行|工作台|并行开发))*|(?:智能体|agents?\b)\s*(?:协作|协同|团队|编排|工作台|并行)|\b(?:multi|multiple|parallel|collaborative)[ -]*(?:ai[ -]+|coding[ -]+)?agents?\b(?:[ -]+(?:collaboration|orchestration|workspaces?|workbench|teams?))?|\bagents?[ -]+(?:teams?|orchestration|workbench|workspaces?|collaboration)\b)/g);
     if(defs.form||defs.agent||defs.client)rest=agentTerms(rest,defs,add);
     for(const rule of phrases)take(...rule);
     // Also accept exact vocabulary from the current classifier, longest first.
@@ -237,6 +241,7 @@
       function portrait(p){return link('查看分类与关系','portrait',p.id);}
       function card(p,why,parts=[],back=lookup){
         const box=el('div','xg-card',muted(why),label(p.id));
+        if(p.card?.starText)box.append(muted('GitHub Stars：'+p.card.starText));
         const actions=row(button('查看下一步','project',()=>project(p,back)),pick(p));
         if(lens&&p.card){
           const all=tags(p), matched=parts.filter(c=>all[c.key]?.includes(c.value)).map(c=>c.value);
@@ -254,6 +259,7 @@
       function project(p,back=lookup){
         clearResult();
         const id=p.id, meta=el('div','xg-card',label(id));
+        if(p.card?.starText)meta.append(muted('GitHub Stars：'+p.card.starText));
         if(p.card?.desc)meta.append(el('p','',p.card.desc));
         meta.append(muted(flags(p)||'暂无本机记录'),row(link('阅读仓库 ↗','read',id),pick(p)));
         if(p.card)meta.lastChild.prepend(link('项目详情','detail',id));
@@ -263,6 +269,7 @@
         const next=p.unread?'brief':p.trial==='trying'||p.trial==='later'?'trial':p.trial==='using'&&!p.tracked?'subscribe':
           !p.study&&!p.trial?'study':p.study&&!p.trial?'trial':'notes';
         const steps=[['study',p.study?'查看研究卡':'项目研究','查用途、部署、维护与许可。AI 分析另行确认。'],
+          ...(window.xgitCreator ? [['creator','找同类 · 写稿','按同一用途找对照，整理技术差异、图文与口播。']] : []),
           ['versions','分支与维护版','保留当前仓库，按需要核对分支和其他人的改动。'],
           ['trial',p.trial?'继续试用':'试用计划','核对平台和环境，记录结果，不执行脚本。'],
           p.tracked?['brief','打开订阅周报','查看本机更新记录与版本差异。']:['subscribe','准备订阅','仅预填仓库名，点订阅才会查询正式版。'],
@@ -301,6 +308,11 @@
         if(sensitive.test(safeText)){status.textContent='请勿输入密钥、口令或其他敏感内容。';return;}
         const parsed=window.xgitFinder?.parse(text);
         if(parsed?.kind==='invalid'){status.textContent='请使用 GitHub 公开仓库主页或合法子页。'+parsed.message;return;}
+        if(parsed?.author){
+          if(localHint?.(text) || localHint?.(parsed.text))return matches(text,[]);
+          status.textContent='尚未联网。确认后将按 GitHub 账号查询公开项目。';
+          result.append(el('div','xg-card',label('@'+parsed.author),row(link('按作者联网查询','search',text))));return;
+        }
         if(parsed?.kind==='multiple' || parsed?.type || parsed?.kind==='repo' && parsed.href!=='https://github.com/'+parsed.id){
           const items=(parsed.items||[parsed]).filter(x=>allowed(x.id));
           input.value='';
@@ -318,6 +330,15 @@
         if(url||/[:/\\@]/.test(lens?.defs.form?normalizeNeed(text):text)){status.textContent='请使用 owner/repo 或不含参数的 GitHub 公开仓库主页。';return;}
         if(text.length>120){status.textContent='搜索需求请控制在 120 字以内。';return;}
         if(localHint?.(text))return matches(text,[]);
+        const plan=window.xgitFinder?.intent?.(text);
+        // Only an unambiguous list of alternatives bypasses the normal AND
+        // parser. Never turn a negative requirement into a positive match.
+        if(plan?.comparison && plan.names.length>1 && /^[a-z0-9_.-]+(?:\s*(?:不如|优于|vs\.?|、|,|和|或|[<>])\s*[a-z0-9_.-]+)+$/i.test(lower(text))){
+          const choices=[...known.values()].filter(p=>plan.names.includes(lower(p.id.split('/')[1])));
+          status.textContent=`本机按仓库原名找到 ${choices.length} 个项目 · 请核对作者，可加入对比`;
+          for(const p of choices)result.append(card(p,'仓库原名完整匹配'));
+          compare();return;
+        }
         const parts=lens?intent(text,search,lens.defs):[];
         if(!parts){status.textContent='未能可靠理解否定条件，未执行筛选。请改用“免费”“无需注册”“完全离线”等明确条件。';return;}
         matches(text,parts);
@@ -351,7 +372,9 @@
           if(docsPart&&!docsPart.prefer&&!docsHint)continue;
           const index=keywords.includes('adobe')&&adobe.test(summary)?summary+' adobe':summary;
           const exact=aliases(p.id).some(a=>lower(a)===lower(text));
-          const score=exact ? Number.MAX_SAFE_INTEGER : parts.length&&!keywords.length?1:rank(index,false);
+          const name=lower(p.id.split('/')[1]);
+          const score=exact ? Number.MAX_SAFE_INTEGER : parts.length&&!keywords.length?1:
+            rank(index,false)*(keywords.includes(name) || name===lower(text) ? 100 : 1);
           if(score)hits.push({score,p,docsHint});
         }
         hits.sort((a,b)=>Number(!!b.docsHint)-Number(!!a.docsHint)||b.score-a.score||Number(!!b.p.saved)-Number(!!a.p.saved));

@@ -6,15 +6,15 @@
   function start(base,body,onText,signal){
     return new Promise((resolve,reject)=>{
       const id=--next,decoder=new TextDecoder('utf-8',{fatal:true});
-      let buffer='',text='',tokens=0,finished=false,kind='',timer,frame=[];
+      let buffer='',text='',tokens=0,finish='',hasMessage=false,kind='',timer,frame=[];
       const stop=()=>close(Error('已停止生成'));
       function close(error){
         if(!pending.delete(id))return;
         clearTimeout(timer);signal.removeEventListener('abort',stop);
         try{window.XGitBridge.cancelChat(id);}catch{}
-        if(error)reject(error);
-        else if(!text.trim())reject(Error('模型未返回正文，可切换普通回答'));
-        else resolve({text,tokens});
+        if(!error&&!text.trim()&&!finish)error=Error('模型未返回正文，可切换普通回答');
+        if(error)reject(Object.assign(error,{tokens,received:text.length}));
+        else resolve({text,tokens,finish});
       }
       function refresh(){clearTimeout(timer);timer=setTimeout(()=>close(Error('等待回答超时，请稍后重试')),80000);}
       function consume(data){
@@ -23,14 +23,19 @@
         if(obj.error)throw Error('stream');
         if(Number.isSafeInteger(obj.usage?.total_tokens)&&obj.usage.total_tokens>0)tokens=obj.usage.total_tokens;
         const choice=obj.choices?.[0];if(!choice)return;
+        // A separate usage frame may follow the final choice. Keep reading it
+        // until [DONE] or clean EOF; never append text after a finish reason.
+        if(choice.finish_reason==='content_filter'){
+          finish='content_filter';text='';onText('');return;
+        }
+        if(finish)return;
         const value=choice.delta?.content ?? choice.message?.content;
         if(typeof value==='string'&&value){
           text+=value;if(text.length>100000)throw Error('size');
           onText(text);
         }
-        if(choice.finish_reason==='length')return close(Error('回答达到模型长度上限，未加入追问'));
-        if(choice.finish_reason==='content_filter')return close(Error('模型未提供完整回答'));
-        if(choice.finish_reason||choice.message?.content)finished=true;
+        if(choice.finish_reason)finish=choice.finish_reason;
+        if(choice.message?.content)hasMessage=true;
       }
       function line(s){
         if(s.startsWith('data:'))frame.push(s.slice(5).trimStart());
@@ -48,7 +53,7 @@
           }
           if(last&&pending.has(id)){line(buffer);line('');}
         }
-        if(last)close(finished?null:Error('回答中断，未加入追问'));
+        if(last)close(finish||hasMessage?null:Error('回答中断，未加入追问'));
       }
       pending.set(id,{
         chunk(encoded){

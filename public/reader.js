@@ -3,6 +3,8 @@
 
   const account = () => globalThis.xgitAccount;
   const user = () => account()?.user?.() || null;
+  const retentionLabel=()=>!user() || !globalThis.xgitMobile?.github || window.xgitDesktop ? '' :
+    user().saved?'已在此设备加密保存':'仅本次 · 可在管理账号中开启保持登录';
   const official = () => !!user()?.login || !!account()?.requiresApi?.();
   const channel = () => account()?.channel?.() || (official()?'GitHub 官方 API':'GitHub 公开访问 · 未登录');
   function channelLabel(){const label=note(channel());label.dataset.githubChannel='';return label;}
@@ -309,6 +311,7 @@
   }, true);
 
   function park(p) {
+    p.article?.favorite?.abort();
     p.follow?.stop();
     p.follow=null;
     if (p.scroll) p.top=p.scroll.scrollTop;
@@ -320,8 +323,14 @@
   }
   function invalidate() { stack.forEach(dispose); }
   function accountChanged(event) {
+    stars.clear();
+    policy.starsChanged?.();
     const page=current();
     if (!isOpen() || !page || page.session===sessionKey()) return;
+    if (page.fromCard) {
+      if(!writing)return close();
+      invalidate();stack.length=0;dialog.close();dialog.replaceChildren();return;
+    }
     invalidate();
     // Never restart an account's in-flight read as a guest or another user.
     const recovered=event?.restored && page.restoring && !page.owner && page.view==='repo' && !!user()?.login;
@@ -376,12 +385,12 @@
       const titles = {
         home: 'GitHub 账号', events: `@${p.login} 的公开动态`, repo: '仓库阅读',
         issue: `Issue #${p.number}`, discussion: `讨论 #${p.number}`,
-        compose: p.draft?.action, preview: '确认操作', resolve:'核对版本', switch:'打开其他位置',
+        compose: p.draft?.action, preview: '确认操作', star:'GitHub Star', resolve:'核对版本', switch:'打开其他位置',
       };
       const title = el('strong', 'xr-title', titles[p.view]);
       title.id = 'xr-title';
       const bar = el('div', 'xr-bar', button('‹ 返回', back, 'xr-back'), title);
-      if (!['home', 'compose', 'preview'].includes(p.view)) {
+      if (!['home', 'compose', 'preview', 'star'].includes(p.view)) {
         bar.append(button('账号', () => go({view: 'home', tab: 'stars'})));
       }
       const end = button('×', close, 'xr-close');
@@ -394,7 +403,7 @@
         content.append(status('仓库地址无效、不可访问或已被屏蔽。', 'xr-error'));
       } else {
         if (p.notice) content.append(status(p.notice, 'xr-success'));
-        const render = {home, events, repo: repository, issue, discussion, compose, preview, resolve:resolveLink, switch:switchLink};
+        const render = {home, events, repo: repository, issue, discussion, compose, preview, star:starCheck, resolve:resolveLink, switch:switchLink};
         render[p.view](p, content);
       }
     }
@@ -407,9 +416,77 @@
   }
   function follow(p) {
     if (!p.article || p.follow || p!==current() || !p.article.copy.isConnected) return;
+    refreshSaved();
     const {repo,scroll,ref='HEAD',fragment,article:{copy,path,source}}=p;
     p.follow=window.xgitResume?.attach({scroll,copy,source,fragment,returning:p.top!=null,
       doc:{repo,ref,path,sha:snapshot(p)},active:()=>current()===p && p.session===sessionKey() && allowed(repo)});
+  }
+
+  // Bind to the document's repository, never the feed card under the reader,
+  // a Markdown link, the current path or a particular branch/commit.
+  function refreshSaved(changedId) {
+    const p=current(), article=p?.article;
+    if (!article?.copy.isConnected || !policy.isSaved || !policy.run || !policy.known || !policy.check) return;
+    const {repo}=p, {source}=article;
+    if (policy.readOnly || p.session!==sessionKey() || !allowed(repo) || !source.text?.trim() ||
+        source.private || (source.visibility && source.visibility!=='public') || (source.full_name && !same(source.full_name,repo))) {
+      article.save?.remove();return;
+    }
+    const save=article.save ||= button('',()=>chooseRepository(p),'xr-save');
+    if (!save.isConnected) {
+      save.setAttribute('aria-haspopup','dialog');
+      (p.root.querySelector('.xr-language') || p.scroll.querySelector('.xr-row')).append(save);
+    }
+    const saved=policy.isSaved(repo);
+    if (same(changedId,repo)) {
+      const updated=save.getAttribute('aria-pressed')==='true';
+      saveNotice(!saved?'已取消收藏':updated?'已更新收藏夹':'已收藏仓库');
+    }
+    save.setAttribute('aria-pressed',String(saved));
+    save.title=(saved?'已收藏 · 修改收藏夹：':'收藏仓库：')+repo;
+    save.setAttribute('aria-label',save.title);
+    save.textContent=save.disabled?'核对中…':saved?'已收藏':'收藏仓库';
+  }
+  function saveNotice(text) {
+    const root=current()?.root;
+    if (!isOpen() || !root) return;
+    root.querySelector('.xr-save-notice')?.remove();
+    const info=status(text,'xr-save-notice');
+    root.append(info);
+    setTimeout(()=>info.remove(),4500);
+  }
+  async function chooseRepository(p) {
+    const {repo,article}=p, {save}=article;
+    if (save.disabled || !isOpen() || p!==current()) return;
+    const job=article.favorite=new AbortController();
+    const active=()=>!job.signal.aborted && article.favorite===job && save.isConnected && isOpen() &&
+      p===current() && p.session===sessionKey() && !policy.readOnly && allowed(repo);
+    if (!active()) return;
+    let card=policy.known(repo);
+    if (!card) {
+      // A successful raw/possibly cached README isn't public metadata. Reuse
+      // the bounded, account-aware repository inspector only on explicit intent.
+      const data=globalThis.xgitVersionData;
+      if (!data || !policy.accept || (official() && !account()?.githubFetch)) return saveNotice('无法核对公开仓库，未收藏。');
+      save.disabled=true;refreshSaved();
+      try {
+        const view=data.explore(policy,repo);
+        const result=await view.inspect(view.root,data.job(1,job.signal));
+        const front=document.activeElement?.closest('dialog');
+        if (!active() || (front && front!==dialog)) return;
+        if (same(result.card.id,repo)) card=policy.accept(result.card);
+      } catch (error) {
+        if (active()) saveNotice(account()?.needsCheck?.() ? '请先在「账号」核验 GitHub 登录，再收藏此仓库。' : data.errorText(error));
+        return;
+      } finally {
+        if (article.favorite===job) {save.disabled=false;if (p===current()) refreshSaved();}
+      }
+    }
+    if (!active()) return;
+    if (!same(card?.id,repo) || !policy.check(card)) return saveNotice('无法核对公开仓库，未收藏。');
+    const {repoId}=card;
+    if (policy.run('save',card.id,{active:()=>active() && card.repoId===repoId})===false)
+      saveNotice('未能打开收藏夹，请检查本机收藏数据。');
   }
 
   // Only idempotent reads use retry controls. Each loader owns its own DOM slot.
@@ -465,7 +542,7 @@
   function list(p, host, path, render, empty) {
     pages(p, host, async n => {
       const sep = path.includes('?') ? '&' : '?';
-      const result = await get(`${path}${sep}per_page=${PAGE}&page=${n}`);
+      const result = path==='/user/starred' ? await myStars(n) : await get(`${path}${sep}per_page=${PAGE}&page=${n}`);
       if (!Array.isArray(result)) throw new Error('GitHub 列表格式异常。');
       const more = result.hasNextPage ?? result.length === PAGE;
       return {items: result.map(render).filter(Boolean), next: more ? n + 1 : null};
@@ -573,27 +650,34 @@
     }
     address.onkeydown=e=>{ if(e.key==='Enter' && !e.isComposing) visit(); };
     body.append(box(row(grow(address),button('打开项目',visit,'xr-soft')),problem));
+    if(!me && official()){
+      body.append(box(heading(channel()),note('暂时无法读取已保存的登录，没有退出账号。请解锁设备后在「管理账号」中检查登录。'),button('管理账号',login,'xr-soft')));
+      return;
+    }
     if (!me) {
       const quick=!!globalThis.xgitMobile?.github;
       const save=el('input');save.type='checkbox';
       body.append(box(heading('连接 GitHub'),
         note('登录后可查看我的 Star、关注的开发者和收到的公开动态，也可以在公开仓库参与 Issue。'),
         quick&&note('一键登录将复制 8 位设备码并打开 GitHub 官网。在第一个格子粘贴，核对公开仓库读写和讨论读取权限后授权。'),
-        quick&&!window.xgitDesktop&&el('label','xr-row',save,'在此设备加密保存登录'),
+        quick&&!window.xgitDesktop&&el('label','xr-row',save,'在此设备保持登录'),
+        quick&&!window.xgitDesktop&&note('勾选后用 Android 密钥库加密保存，重启后可恢复。未勾选时，系统回收应用后需重新登录。'),
         quick&&window.xgitDesktop&&note('电脑端登录仅在本次运行中有效，退出程序后请重新连接。'),
         quick&&button('一键登录 GitHub',()=>account().open(true,save.checked),'xr-primary xr-wide'),
         button(quick?'其他登录方式':'登录 GitHub', login, quick?'xr-wide':'xr-primary xr-wide')));
       return;
     }
+    const kept=note(retentionLabel());kept.dataset.githubRetention='';
     body.append(box(row(avatar(me), grow(heading('@' + me.login), external(me.login, '个人主页 ↗')),
-      button('管理账号', login, 'xr-soft'))),
+      button('管理账号', login, 'xr-soft')),kept.textContent && kept),
       tabs(p, [['stars', '我的 Star'], ['following', '我的关注'], ['feed', '收到的动态']]));
     if (p.tab === 'stars') {
       body.append(note('仅显示公开仓库，与本机收藏分开。'));
       list(p, body, '/user/starred', r => {
         if (!allowed(r.full_name) || r.private !== false || (r.visibility && r.visibility !== 'public')) return null;
+        const count=r.stargazers_count;
         const entry=box(cardButton(() => repoPage(r.full_name), heading(r.full_name),
-          r.description && el('div', 'xr-summary', r.description), meta(r.language, `★ ${r.stargazers_count ?? 0}`)),researchActions(r.full_name));
+          r.description && el('div', 'xr-summary', r.description), meta(r.language, `★ ${Number.isSafeInteger(count)&&count>=0?count.toLocaleString('en-US'):'—'}`)),researchActions(r.full_name));
         entry.classList.add('xr-star-item');
         return entry;
       }, '还没有为公开仓库加星。');
@@ -846,20 +930,98 @@
     return panel;
   }
 
-  function readStar(p, slot) {
-    const root = p.root;
-    slot.replaceChildren(note('读取 Star…'));
-    get(`/user/starred/${p.repo}`).then(() => result(true), error => {
-      if (error?.status === 404) result(false);
-      else if (root === p.root) slot.replaceChildren(button('重查 Star', () => readStar(p, slot), 'xr-soft'));
-    });
-    function result(starred) {
-      if (root !== p.root) return;
-      slot.replaceChildren(button(starred ? '★ 取消加星' : '☆ 加星', () => {
-        const draft = {kind: 'star', action: starred ? '取消加星' : '加星', login: user()?.login, starred};
-        go({view: 'preview', repo: p.repo, draft});
-      }, starred ? 'xr-starred' : 'xr-soft'));
+  // Personal state never enters cards, snapshots, recommendation history or
+  // backups. A partial list proves membership only, never absence. New exact
+  // checks and confirmed writes win over older in-flight list responses.
+  const stars=new Map();
+  let order=0;
+  function mark(repo, value, seq=++order, notify=true) {
+    const key=repo.toLowerCase();
+    if(stars.get(key)?.seq>seq)return;
+    stars.delete(key);
+    if(stars.size>=1000)stars.delete(stars.keys().next().value);
+    stars.set(key,{...value,seq});
+    if(notify)policy.starsChanged?.(repo);
+  }
+  function starInfo(repo,repoId) {
+    const entry=stars.get(repo.toLowerCase());
+    return user() && entry && (!repoId || !entry.id || entry.id===repoId) ? entry : {state:'unknown'};
+  }
+  async function myStars(n=1) {
+    const session=sessionKey(),seq=++order;
+    const rows=await get(`/user/starred?per_page=${PAGE}&page=${n}`);
+    if(session!==sessionKey() || !user() || !Array.isArray(rows))throw new Error('账号或 Star 列表已变化。');
+    for(const r of rows) {
+      if(!allowed(r?.full_name) || r.private!==false || (r.visibility && r.visibility!=='public'))continue;
+      if(stars.get(r.full_name.toLowerCase())?.state==='checking')continue;
+      mark(r.full_name,{state:'on',id:r.id,count:r.stargazers_count},seq,false);
     }
+    if(rows.length)policy.starsChanged?.();
+    return rows;
+  }
+  function openStar(repo,repoId) {
+    if(isOpen() || !allowed(repo))return false;
+    if(!user() || account().needsCheck?.())return login();
+    return start({view:'star',repo,repoId,fromCard:true});
+  }
+  function starCheck(p,body) {
+    const slot=el('div','xr-group');
+    body.append(box(heading(p.repo),note(`为 @${p.owner} 核对公开仓库和 Star 状态。不会自动加星。`)),slot);
+    readStar(p,slot);
+  }
+  async function readStar(p,slot) {
+    const {repo,root,session}=p;
+    let id=p.repoId || policy.known?.(repo)?.repoId;
+    if(typeof p.justStarred==='boolean'){
+      const confirmed=p.justStarred;delete p.justStarred;
+      return offerStar(p,slot,confirmed,id);
+    }
+    const seq=++order, previous=starInfo(repo,id);
+    mark(repo,{state:'checking',id,count:previous.count},seq);
+    slot.replaceChildren(status('读取 Star…'));
+    let starred;
+    try {
+      if(await account().request('/user/starred/'+repo,{repoId:id,onStarTarget:n=>{id=n;}})!==true)throw new Error('GitHub 未确认状态。');
+      starred=true;
+    } catch(error) {
+      if(session!==sessionKey())return;
+      if(error?.status===404)starred=false;
+      else {
+        mark(repo,{state:'unknown',id,count:previous.count},seq);
+        if(root!==p.root)return;
+        const check=account()?.needsCheck?.();
+        slot.replaceChildren(status('Star 未核实。'+message(error),'xr-error'),
+          button(check?'检查登录':'重查 Star',check?login:()=>readStar(p,slot),'xr-soft'));
+        return;
+      }
+    }
+    if(session!==sessionKey())return;
+    mark(repo,{state:starred?'on':'off',id,count:previous.count},seq);
+    if(root!==p.root)return;
+    p.repoId=id;
+    offerStar(p,slot,starred,id);
+  }
+  function offerStar(p,slot,starred,id) {
+    const {repo,root,session,owner,fromCard}=p;
+    const previewStar=()=>{
+      if(current()!==p || session!==sessionKey() || root!==p.root)return;
+      const draft={kind:'star',action:starred?'取消加星':'加星',login:owner,starred,repoId:id};
+      go({view:'preview',repo,draft,fromCard},!!fromCard);
+    };
+    if(fromCard)return previewStar();
+    slot.replaceChildren(button(starred?'★ 取消加星':'☆ 加星',previewStar,starred?'xr-starred':'xr-soft'));
+  }
+  async function starTotal(repo,id,session,seq) {
+    // Read the new public total separately. Never add 1 to an old snapshot
+    // or replay the mutation if this read fails.
+    try {
+      const meta=await get(repoPath(repo));
+      if(session!==sessionKey() || !same(meta.full_name,repo) || (id && meta.id!==id))return;
+      const entry=stars.get(repo.toLowerCase());
+      if(entry?.seq===seq && Number.isSafeInteger(meta.stargazers_count) && meta.stargazers_count>=0){
+        entry.count=meta.stargazers_count;policy.starsChanged?.(repo);
+      }
+    } catch {} // The confirmed state is still valid; the total remains a snapshot.
   }
   function releases(p, body) {
     body.append(row(grow(heading('版本发布')), external(p.repo + '/releases')));
@@ -1038,8 +1200,8 @@
     const d = p.draft;
     body.append(destination(p));
     if (d.kind === 'star') {
-      body.append(note(d.starred ? '确认后将从你的 GitHub Star 列表移除，不影响本机收藏。' :
-        '确认后将加入你的 GitHub Star 列表，其他人可以看到。'));
+      body.append(note(d.starred ? '★ 你已加星。确认后将从你的 GitHub Star 列表移除，不影响本机收藏。' :
+        '☆ 你尚未加星。确认后将加入你的 GitHub Star 列表，其他人可以看到。不影响本机收藏。'));
     } else {
       const raw = el('details', 'xr-release', el('summary', '', '核对 Markdown 原文'), el('div', 'xr-plain', d.body));
       body.append(box(d.title && heading(d.title), markdown(d.body, p.repo, false), raw),
@@ -1056,12 +1218,18 @@
       let result;
       try {
         const {path, options} = await prepareWrite(p);
-        if (current() !== p || !same(user()?.login, d.login)) throw new Error('账号已变更。');
+        if (current() !== p || p.session!==sessionKey() || !same(user()?.login, d.login) || !allowed(p.repo)) throw new Error('账号或仓库已变更。');
         sent = true;
         info.replaceChildren('正在提交，请勿重复操作…');
         // Deliberately once only: a failed connection does not imply a failed write.
         result = await account().request(path, options);
+        if(d.kind==='star' && result!==true)throw new Error('GitHub 未确认操作。');
       } catch (error) {
+        if(d.kind==='star' && p.session===sessionKey()){
+          mark(p.repo,{state:'unknown',id:d.repoId});
+          const prior=stack[stack.length-2], slot=prior?.root?.querySelector('.xr-star');
+          if(slot)slot.replaceChildren(button('重查 Star',()=>readStar(prior,slot),'xr-soft'));
+        }
         info.classList.add('xr-error');
         info.replaceChildren(message(error) + (sent ? ' 未自动重发。请先在 GitHub 核实结果，避免重复提交。' : ' 未提交。'));
         confirm.remove();
@@ -1072,7 +1240,14 @@
       } finally {
         writing = false;
       }
-      if (current() !== p) return;
+      if (current() !== p || p.session!==sessionKey()) return;
+      if(d.kind==='star'){
+        mark(p.repo,{state:d.starred?'off':'on',id:d.repoId});
+        void starTotal(p.repo,d.repoId,p.session,order);
+        if(p.fromCard){close();policy.toast?.(`GitHub · ${d.action}成功`);return;}
+        const prior=stack[stack.length-2];
+        if(prior?.view==='repo' && same(prior.repo,p.repo))prior.justStarred=!d.starred;
+      }
       stack.pop();
       if (current()?.view === 'compose') stack.pop();
       invalidate();
@@ -1086,12 +1261,13 @@
   async function prepareWrite(p) {
     const {repo, draft: d} = p;
     const base = repoPath(repo);
+    if (d.kind === 'star') {
+      // request() revalidates the target immediately before the sole write.
+      return {path:'/user/starred/'+repo,options:{method:d.starred?'DELETE':'PUT',repoId:d.repoId}};
+    }
     const info = await get(base);
     if (info?.private !== false || (info.visibility && info.visibility !== 'public') || !same(info.full_name, repo)) {
       throw new Error('只能操作目标明确的公开仓库。');
-    }
-    if (d.kind === 'star') {
-      return {path: '/user/starred/' + repo, options: {method: d.starred ? 'DELETE' : 'PUT'}};
     }
     const issuesPath = base + '/issues';
     const issuePath = issuesPath + '/' + d.number;
@@ -1118,5 +1294,5 @@
     return {path, options: {method: 'PATCH', body}};
   }
 
-  window.xgitReader = {configure, open, openRef, navigate, accountChanged, isOpen, back, close};
+  window.xgitReader = {configure, open, openRef, navigate, accountChanged, isOpen, back, close, refreshSaved, retentionLabel, openStar, starInfo, myStars};
 })();

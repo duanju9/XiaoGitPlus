@@ -118,9 +118,12 @@ http
           body += part;
           if (body.length > 120000) return send({}, 413);
         }
-        const { messages, key, discussion } = JSON.parse(body);
+        const { messages, key, discussion, max_tokens } = JSON.parse(body);
+        const limit=discussion===true ? ([3000,8000,16000].includes(max_tokens) ? max_tokens : 3000) : 600;
         if (!(key || secret))
           return send({ error: "请先在设置中填写 API Key" }, 401);
+        const cancel=new AbortController();
+        res.once('close',()=>{if(!res.writableEnded)cancel.abort();});
         const r = await fetch("https://api.deepseek.com/chat/completions", {
           method: "POST",
           headers: {
@@ -131,9 +134,9 @@ http
             model: "deepseek-flash",
             thinking: { type: "disabled" },
             messages,
-            max_tokens: discussion ? 3000 : 600,
+            max_tokens: limit,
           }),
-          signal: AbortSignal.timeout(65000),
+          signal: AbortSignal.any([cancel.signal,AbortSignal.timeout(limit>600 ? 300000 : 65000)]),
         });
         if (!r.ok)
           return send(

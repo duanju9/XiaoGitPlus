@@ -31,7 +31,17 @@ for (const suffix of ['/releases/tag/v1.0','/issues/8','/pull/14','/discussions/
 for (const term of ['低成本人生指南','HowToLiveBetter','安卓/iOS 通用工具','音乐/视频','Android/iOS photo editor','#code','user:team']) {
   assert.equal(parse(term).kind,'text',term); assert.equal(parse(term).text,term);
 }
+for (const term of ['@Team-42','作者:Team-42','作者： Team-42','USER:Team-42','https://github.com/Team-42/',
+  'github.com/Team-42','https://www.github.com/Team-42']) {
+  const item=parse(term,{need:true});
+  assert.equal(item.kind,'text',term); assert.equal(item.text,'user:Team-42',term); assert.equal(item.author,'Team-42',term);
+}
+assert.equal(parse('@0').author,'0'); assert.equal(parse('@'+'z'.repeat(39)).author,'z'.repeat(39));
+assert.equal(parse('Team-42').author,undefined); assert.equal(parse('Team-42/Project').kind,'repo');
 for (const s of ['',null,12,'https://github.com.evil.org/a/b','https://github.com@evil.test/a/b','https://me:pass@github.com/a/b',
+  '@','@-owner','@owner-','@a--b','user:abc/def','user:abc user:other','作者:abc org:other','@a_b','@a.b','@'+'a'.repeat(40),
+  'https://github.com/abc?token=pass','https://github.com/abc#files','https://github.com/login','https://github.com/%61bc',
+  'https://github.com@evil.test/abc','https://me:pass@github.com/abc','user:sk-syntheticSecret','@abc https://github.com/a/b',
   'https://evil.test/?q=https://github.com/a/b','notgithub.com/a/b','http://github.com/a/b','javascript://github.com/a/b',
   'https://github.com:443/a/b','https://github.com/a/b/..','https://github.com/a/b/../../x/y','https://github.com/a/b/../issues',
   'https://github.com/a/%62','https://github.com/a/b/blob/main/%2E%2E/b','https://github.com/a/b/tree/Dev%252Fother',
@@ -107,7 +117,7 @@ try {
   await p.goto(host + '/');
   await p.evaluate(() => {
     const head = document.getElementById('head'), cards = document.getElementById('cards');
-    const log = window.log = {rest:[],api:[],run:[],notices:[],draw:[]};
+    const log = window.log = {rest:[],api:[],run:[],notices:[],draw:[],authors:[]};
     window.db = []; window.hidden = new Set();
     window.item = (id,extra={}) => ({id,title:id.split('/')[1],desc:'',stars:0,branch:'main',topics:[],imgs:[],...extra});
     window.meta = (id,n=900) => ({full_name:id,id:n,private:false,visibility:'public',default_branch:'main'});
@@ -128,6 +138,7 @@ try {
       accept(x) { const existing = known(x.id); if (existing) return Object.assign(existing,x); db.push(x); return x; },
       translate:x => x.cachedTranslation || x.zh || '',toast:m => log.notices.push(m),run:(...args) => log.run.push(args),
       api(path,{signal}) { log.api.push(path); return window.list(new URL(path,location.href).searchParams,signal); },
+      searchAuthors(term,{signal}) { log.authors.push([term,!!signal]); return [{login:'octo'+'a'.repeat(35),type:'Organization'}]; },
     });
     window.begin = (value,restoring=false) => {
       head.replaceChildren();
@@ -297,6 +308,15 @@ try {
   await begin('team/book'); assert.match((await state()).error,/网络/); assert.doesNotMatch(await text(),/private-details/);
   await p.evaluate(() => { window.respond = () => { throw new DOMException('timed out','TimeoutError'); }; });
   await begin('slow/sample'); assert.match((await state()).error,/超时/);
+  await begin('octo'); assert.deepEqual(await p.evaluate(()=>log.authors),[]);
+  await click('按作者查'); assert.deepEqual(await p.evaluate(()=>log.run.pop()),['search','user:octo']);
+  const reposBefore=await p.evaluate(()=>log.api.length);
+  await click('找相近作者'); await idle();
+  assert.deepEqual(await p.evaluate(()=>log.authors),[['octo',true]]);
+  assert.equal(await p.evaluate(()=>log.api.length),reposBefore);
+  assert.equal(await p.evaluate(()=>document.body.scrollWidth<=innerWidth),true,'320px account candidate overflow');
+  await p.locator('.xgf-authors button').click();
+  assert.deepEqual(await p.evaluate(()=>log.run.pop()),['search','user:octo'+'a'.repeat(35)]);
   await p.evaluate(() => { window.respond = path => meta(path.slice(7),456); });
   await begin('test/final'); await click('记住这个中文名'); await p.locator('[aria-label="本机别名"]').fill('临时别名');
   await p.evaluate(() => localStorage.setItem(xgitFinder.key,'{broken'));

@@ -1,6 +1,12 @@
-# Windows 桌面版 · 2.3.0
+# Windows 桌面版 · 2.3.4
 
-[下载 x64 便携包](https://github.com/duanju9/XiaoGitPlus/releases/download/v2.3.0/XiaoGit-2.3.0-Windows-x64.zip)后在 Windows 10 / 11 右键「全部解压」，打开 `XiaoGit.exe`。无需管理员权限，不依赖 Node 服务。请勿分离运行时文件。此社区版未做 Windows 代码签名，建议使用 PowerShell `Get-FileHash .\XiaoGit-2.3.0-Windows-x64.zip` 对照[同版 SHA256SUMS.txt](https://github.com/duanju9/XiaoGitPlus/releases/download/v2.3.0/SHA256SUMS.txt)，不要关闭系统保护。
+2.3.4 从详情点「找同类 · 写稿」，核对用途和技术路线，按需取材，整理带出处的栏目初稿。整理素材不调用模型；在问答点发送才会交给已配置的模型，可能计费。
+
+从 2.3.0 升级后，可选择跨设备同步收藏夹、按名称和用途补查公开项目、在卡片看 Stars、阅读 README 时直接收藏仓库。问答和对比可选单次 3,000 / 8,000 / 16,000 Token；模型报告长度截断后，点「继续回答」可续写，可能再次计费。
+
+2.3.3 可搜 `@作者`、`作者:账号`、`user:账号` 或 GitHub 个人主页。输入账号片段后可点「找相近作者」；本机项目名和作者也可按近似拼写找。星标实心黄代表已确认加星，空心可点开核实，确认后才加星或取消。登录后仅预读最近一页 Star。Windows 仍只在本次运行中登录，安卓的加密保持登录不会同步到电脑。
+
+[下载 x64 便携包](https://github.com/duanju9/XiaoGitPlus/releases/download/v2.3.4/XiaoGit-2.3.4-Windows-x64.zip)后在 Windows 10 / 11 右键「全部解压」，打开 `XiaoGit.exe`。无需管理员权限，不依赖 Node 服务。请勿分离运行时文件。此社区版未做 Windows 代码签名，建议使用 PowerShell `Get-FileHash .\XiaoGit-2.3.4-Windows-x64.zip` 对照[同版 SHA256SUMS.txt](https://github.com/duanju9/XiaoGitPlus/releases/download/v2.3.4/SHA256SUMS.txt)，不要关闭系统保护。
 
 ## 从收藏生成 Agent 任务书
 
@@ -26,7 +32,7 @@
 
 按 `/` 搜索，按 Alt 显示桌面菜单。翻译使用可选的[本机服务](../INSTALL.md#本机双语版可选)；浏览、同步和模型请求无需它。部分外链和 GitHub 官网授权由系统浏览器处理。
 
-**与 Android 同步**：点右上角「手机同步」或按 `Ctrl+Shift+S`。先在有数据的设备完成首次同步，再在另一端授权同一个 GitHub 账号、检查云端、输入相同口令。可合并收藏，但收藏夹、备注和状态只留在本机。详见[使用步骤](../README.md#把安卓手机收藏同步到电脑)。
+**与 Android 同步**：点右上角「手机同步」或按 `Ctrl+Shift+S`。先在有数据的设备完成首次同步，再在另一端授权同一个 GitHub 账号、检查云端、输入相同口令。2.3.0 只传收藏，不传夹名。2.3.1 起，在两端分别开启「同步收藏夹名称与项目归属」即可补齐已有分组，包括空夹和多夹。改名、移出和删除夹也会同步。备注和状态只留在本机。详见[使用步骤](../README.md#把安卓手机收藏同步到电脑)。
 
 **升级与本机数据**：先备份重要资料，退出旧程序后将新版解压到新文件夹。免安装不代表数据随 U 盘携带。数据目录为 `%APPDATA%\XiaoGitReader`，请勿复制给别人或其他设备。关闭进程后登录凭据、API Key 和解锁状态失效。锁定同步不会删除已经合并的本机收藏和历史。退出公用电脑前请在设置里清除本机数据。
 
@@ -40,7 +46,7 @@ node desktop/github-test.cjs
 python3 desktop/build.py --runtime /path/to/electron-v45.8.2-win32-x64.zip
 ```
 
-构建脚本验证固定的官方 SHA-256 和 PE x64 架构，只装入列出的前端资源、主进程、预加载桥和许可文件，输出 `.desktop-build/build.*/XiaoGit-2.3.0-Windows-x64.zip`。用 `--stage-only` 可只生成应用目录。界面运行在 `xiaogit://app` 安全来源；渲染端不开放 Node，跨域页面不能调用 IPC。主进程使用受限 GitHub 接口，普通登录不请求 Gist。只在用户选择同步时请求涵盖所有 Gist 的 `gist` 权限。自行分发建议替换两端的 OAuth Client ID，勿放入 Client Secret。
+构建脚本验证固定的官方 SHA-256 和 PE x64 架构，只装入列出的前端资源、主进程、预加载桥和许可文件，输出 `.desktop-build/build.*/XiaoGit-2.3.4-Windows-x64.zip`。用 `--stage-only` 可只生成应用目录。界面运行在 `xiaogit://app` 安全来源；渲染端不开放 Node，跨域页面不能调用 IPC。主进程使用受限 GitHub 接口，普通登录不请求 Gist。只在用户选择同步时请求涵盖所有 Gist 的 `gist` 权限。自行分发建议替换两端的 OAuth Client ID，勿放入 Client Secret。
 
 ## 跨端测试
 

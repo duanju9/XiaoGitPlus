@@ -1,4 +1,5 @@
-// Private organization data never belongs on a project, a feed snapshot, or the sync state.
+// Organization stays separate from project cards and the profile. Only an
+// explicitly enabled encrypted replica may carry folder names and membership.
 (() => {
   'use strict';
   const key = 'xgit.favorites.v1';
@@ -47,7 +48,7 @@
     return data;
   }
 
-  function createStore(storage) {
+  function createStore(storage, onOrganized) {
     let data, raw, error;
     function reload() {
       data = fresh();
@@ -60,13 +61,12 @@
       }
     }
     reload();
-    function commit(groups, items, saveProject) {
+    function commit(groups, items, saveProject, fromSync=false) {
       if (error) throw Error(error);
       if (storage.getItem(key) !== raw) throw Error('另一页面已修改整理数据，请重新打开后再编辑');
       const next = {v: 1, groups, items};
       const encoded = JSON.stringify(next);
-      // Folder metadata stays out of the synchronized profile. Commit it first
-      // so a quota error can't produce an unintended ungrouped favorite.
+      // Commit first and roll back on profile failure, including during sync.
       const changed = encoded !== raw && !(raw === null && !groups.length && !Object.keys(items).length);
       if (changed) try { storage.setItem(key, encoded); }
       catch { throw Error('未保存：请检查本机存储空间或权限后重试'); }
@@ -88,6 +88,17 @@
       if (!changed) return;
       raw = encoded;
       data = next;
+      if (!fromSync) onOrganized?.();
+    }
+    function snapshot() {
+      if (error) throw Error(error);
+      if (storage.getItem(key) !== raw) throw Error('收藏夹已变动，请重新打开后同步。');
+      return {raw,data};
+    }
+    function applySync(before,next,publish) {
+      if (before !== raw) throw Error('同步期间收藏夹有变化，请再同步一次。');
+      decode(JSON.stringify(next));
+      commit(next.groups,next.items,publish,true);
     }
     function group(id) {
       const found = data.groups.find(g => g.id === id);
@@ -162,20 +173,21 @@
         return words.every(word => text.includes(word));
       });
     }
-    return {reload, info, save, filter, saveGroup, removeGroup, assign, organize,
+    return {reload, info, save, filter, saveGroup, removeGroup, assign, organize, snapshot, applySync,
       get groups() { return data.groups; }, get error() { return error; }};
   }
 
   const pageSize = 24;
-  function createView({storage, getProjects, draw, esc, icon, toast, stopped, atlas, aliases, studio}) {
-    const store = createStore(storage);
+  function createView({storage, getProjects, draw, esc, icon, toast, stopped, atlas, aliases, studio, onOrganized, folderMode}) {
+    const store = createStore(storage,onOrganized);
     const panel = document.createElement('dialog');
     panel.id = 'favoritePanel';
     panel.setAttribute('aria-labelledby', 'favoriteTitle');
     document.body.append(panel);
     const selected = new Set();
     const statusOptions = Object.entries(statuses).map(([s, name]) => `<option value="${s}">${name}</option>`).join('');
-    const localOnly = '分组、状态和备注仅存本机，不同步，也不发给 AI。';
+    const folderHint = () => folderMode?.() ? '分组参与加密同步' : '仅在本机分组';
+    const privacy = () => `${folderHint()}。状态与备注仅存本机，不参与云同步。分组、状态和备注不发给 AI。`;
     let host, results = [], projectPage = 0, batch = false, timer, stale = false;
     let filters = {};
     const active = () => host?.isConnected;
@@ -344,7 +356,7 @@
       if (batch) hint = '全选包含筛选结果的所有页，切换筛选会清空勾选。';
       else if (count && filtered && studio) hint = '只组合筛选结果？点「批量」再全选。';
       else if (count && (filters.group === 'none' || !store.groups.length)) hint = '点项目下的标签调整收藏夹，也可批量归类。';
-      else if (!studio) hint = '分组、状态和备注仅存本机。';
+      else if (!studio) hint = privacy();
       find('.fav-local').textContent = store.error || hint;
       find('[data-fav=manage]').disabled = !!store.error;
       const toggle = find('[data-fav=batch]');
@@ -458,7 +470,7 @@
         <button data-rename="${i}">改名</button><button data-delete="${i}">删除</button></div>`).join('');
       const tip = list ? '点组名切换分组。数量按可见收藏统计，不受搜索筛选影响。' : '新建后，点「批量」或项目下的标签归类。一个项目可以加入多个分组。';
       show(chosen ? '重命名分组' : '管理分组', `<label>${chosen ? '新名称' : '新建分组'}${nameInput}</label>
-        ${chosen ? '' : `<small><strong role="status"></strong>${tip}</small>${list}<small>${localOnly}</small>`}`, chosen ? '保存名称' : '新建分组', () => {
+        ${chosen ? '' : `<small><strong role="status"></strong>${tip}</small>${list}<small>${privacy()}</small>`}`, chosen ? '保存名称' : '新建分组', () => {
         store.saveGroup(inPanel('#favName').value, chosen?.id);
         refresh();
         manage();
@@ -486,7 +498,7 @@
         <span><b dir="auto">${esc(g.name)}</b><small>${fresh?'新建 · 待保存':`${g.count} 个项目${g.id==='none'?' · 未分组':''}`}</small></span>
         <input type="checkbox" value="${g.id}" ${fresh || (g.id==='none' ? !prior.groups.length : prior.groups.includes(g.id))?'checked':''}></label>`;
       function finish(msg){panel.close();changed();refresh();toast(msg);}
-      show('收藏到',`<div class="fav-pick-repo"><bdi>${esc(id)}</bdi><small>仅在本机分组 · 可多选</small></div>
+      show('收藏到',`<div class="fav-pick-repo"><bdi>${esc(id)}</bdi><small>${folderHint()} · 可多选</small></div>
         <button data-new-folder>${icon('folder-plus')}新建收藏夹</button>
         <div class="fav-new" hidden>${nameInput}<button data-create>新建并选中</button></div>
         <div class="fav-pick-list" role="group" aria-label="选择收藏夹">
@@ -559,7 +571,7 @@
         <div class="fav-checks" role="group" aria-label="选择分组">${store.groups.map(g => choice(g)).join('') || '<small>暂无分组，输入名称后可直接保存。</small>'}</div>
         ${single ? `<label>使用状态<select id="favEditStatus"><option value="">未设置</option>${statusOptions}</select></label>
           <label>私人备注<textarea id="favNote" maxlength="500" rows="2" spellcheck="false" autocomplete="off" placeholder="为什么收藏？下次想试什么？"></textarea></label>` : ''}
-        <small>${localOnly}${single ? '取消收藏后保留，重新收藏时恢复。' : ''}</small>`, submit, () => {
+        <small>${privacy()}${single ? '取消收藏后保留，重新收藏时恢复。' : ''}</small>`, submit, () => {
         if (!stillVisible(ids)) throw Error('收藏已变化，请关闭后重新选择');
         if (input.value.trim()) stage();
         const checked = new Set(Array.from(panel.querySelectorAll('.fav-checks input:checked'), el => el.value));
@@ -609,7 +621,13 @@
       else { store.reload(); refresh(); }
     });
     window.addEventListener('xgit-account-changed',()=>{if(panel.open && panel.classList.contains('fav-picker'))panel.close();});
+    const busy = () => panel.open || !!document.querySelector('#xgit-studio[open]');
     return {mount, reset, active, choose, edit, card, refresh, footer, selectionList, folderList,
+      snapshot:store.snapshot,
+      applySync(before,next,publish){
+        if (busy()) throw Error('正在编辑收藏夹或方案，请关闭编辑页后重新同步。');
+        store.applySync(before,next,publish);
+      },
       position(){
         if(!active())return null;
         // A top-bar search can interrupt the 120 ms input debounce. Snapshot
@@ -627,7 +645,8 @@
         for(const id of pos.selected)if(stillSaved.has(id))selected.add(id);
         refresh();
       },
-      get selecting() { return active() && batch; }, get editing() { return panel.open; }};
+      get selecting() { return active() && batch; }, get editing() { return panel.open; },
+      get busy() { return busy(); }};
   }
-  globalThis.xgitFavorites = Object.freeze({key, validRepo, createStore, createView, decode});
+  globalThis.xgitFavorites = Object.freeze({key, validRepo, createStore, createView, decode, fold, newGroup});
 })();

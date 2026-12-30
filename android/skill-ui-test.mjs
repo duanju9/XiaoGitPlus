@@ -11,6 +11,7 @@ const init=()=>{
     const ok=data=>({status:200,data,remaining:3600});
     if(action==='current')return ok({login:'demo-reader',saved:true});
     if(action==='logout')return ok({login:''});
+    if(action==='api'&&v.as==='demo-reader'&&v.method==='GET'&&v.path==='/user/starred?per_page=20&page=1')return ok([]);
     if(action!=='publicGet'||v.as!=='demo-reader'||typeof v.raw!=='boolean'||Object.keys(v).sort().join()!=='as,path,raw'){
       missed.push([action,v.path]);return {status:403};
     }

@@ -185,7 +185,7 @@ body.xgc-ready>dialog#xgcSheet {
     overflow:hidden; margin-block:0 8px; border-radius:11px; color:var(--xgc-ink); background:var(--xgc-paper);
     box-shadow:0 1px 3px #101a3405; align-self:start;
   }
-  #feed .xgc-card>.lab-actions,#feed .xgc-card .cover>:is(.dots,.repo,.tag),
+  #feed .xgc-card>.lab-actions,#feed .xgc-card .cover>:is(.dots,.repo),
   #feed .xgc-card .cover::after,#feed .xgc-card .art>.poster,
   #feed .xgc-card:not(.xgc-result,.xgc-brief)>.project-copy,#feed .xgc-card.xgc-brief>h3,
   #feed .xgc-card.xgc-brief>.project-copy::before,#feed .xgc-card.xgc-brief .retry-translation,
@@ -213,7 +213,7 @@ body.xgc-ready>dialog#xgcSheet {
   #feed .xgc-card .cover>[data-xgc=actions] svg {width:25px; height:25px; padding:3px; border-radius:20px; background:#ffffffdb; color:#17243e;}
   #feed .xgc-card:has([data-act=labPick][aria-pressed=true]) .cover>[data-xgc=actions] svg {background:#bd1536; color:white;}
   :root .xgc-ready #feed .xgc-card:not(.xgc-result)>:is(h3,.project-copy) {
-    margin:8px 9px 0; text-wrap:pretty; color:var(--xgc-ink); font-size:.91rem; font-weight:650;
+    margin:3px 9px 0; text-wrap:pretty; color:var(--xgc-ink); font-size:.91rem; font-weight:650;
     line-height:1.48; overflow-wrap:anywhere;
   }
   #feed .xgc-card:not(.xgc-result,.xgc-brief)>h3 {display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;}
@@ -237,7 +237,7 @@ body.xgc-ready>dialog#xgcSheet {
   .xgc-card:has(.xgc-layers,.xgc-terminal) .xgc-initial {background:#e8e8ff; color:#5445b1;}
   .xgc-card:has(.xgc-paper,.xgc-trail) .xgc-initial {background:#ffebda; color:#9b3e28;}
   :root[data-xg-layout=compact] .xgc-ready #feed .xgc-card>.cover {height:clamp(100px,29vw,146px);}
-  :root[data-xg-layout=compact] .xgc-ready #feed .xgc-card:not(.xgc-result)>:is(h3,.project-copy) {font-size:.875rem; margin-top:6px;}
+  :root[data-xg-layout=compact] .xgc-ready #feed .xgc-card:not(.xgc-result)>:is(h3,.project-copy) {font-size:.875rem;}
 
   .xgc-poster {position:absolute; display:flex; flex-direction:column; inset:0; color:#123d3c; background:#d6f4ee; overflow:hidden;}
   .xgc-poster svg {width:100%; flex:1; min-height:0;}

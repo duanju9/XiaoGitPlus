@@ -20,6 +20,7 @@
     <link rel="stylesheet" href="/resume.css" data-suite />
     <link rel="stylesheet" href="/covers.css" data-suite />
     <link rel="stylesheet" href="/studio.css" data-suite />
+    <link rel="stylesheet" href="/creator.css" data-suite />
     <script src="/icons.js"></script>
   </head>
   <body>
@@ -69,8 +70,8 @@
       <form id="search">
         <input
           id="query"
-          placeholder="搜项目、中文名，或粘贴 GitHub 链接"
-          aria-label="搜索项目或粘贴 GitHub 链接"
+          placeholder="搜项目、@作者，或粘贴 GitHub 链接"
+          aria-label="搜索项目、@作者或粘贴 GitHub 链接"
           maxlength="4096" spellcheck="false" autocapitalize="off"
           autocomplete="off"
         /><kbd>/</kbd><button title="搜索"><i data-lucide="search"></i></button>
@@ -96,6 +97,7 @@
       <div class="lab-head row"><strong id="researchTitle">项目问答</strong><button id="labReset" class="push">清空对话</button><button id="labClose" aria-label="关闭问答">✕</button></div>
       <div class="lab-scroll">
         <div id="labItems" class="row wrap"></div>
+        <button type="button" class="pill" id="labCreator" hidden>找同类 · 写稿</button>
         <div class="row wrap lab-library"><button data-library="saved">本机收藏</button><button data-library="stars">我的 Star</button><button data-library="hot">GitHub 热榜</button></div>
         <div id="labLibrary" hidden></div>
         <button class="pill" id="syncChats" hidden>加密问答记录</button>
@@ -103,7 +105,7 @@
           <textarea id="labRepos" rows="2" maxlength="1200" placeholder="粘贴网址或 owner/repo，每行一个，例如：&#10;ollama/ollama&#10;ggml-org/llama.cpp"></textarea>
           <button id="labImport" class="pill">加入本次问答</button>
         </details>
-        <small>追问会沿用本次对话的文件摘录。发送时会把项目摘录、公开链接、问题和最近 4 轮对话交给模型。检查资料不调用模型。</small>
+        <small>追问会沿用本次对话的文件摘录。发送时会把项目摘录、公开链接、问题和最近 4 轮对话的节选交给模型。检查资料不调用模型。单次输出还受模型和上下文限制，接口不支持时可选「兼容」。</small>
         <div class="lab-evidence"><div class="row"><select id="labDepth" aria-label="取材深度"><option value="auto">自动 · 按问题</option><option value="normal">仅 README</option><option value="deep">深度 · 多文件</option></select><button id="labCheck" class="push">检查资料</button><button id="labRefresh">刷新</button></div>
           <div id="labFiles" class="row wrap"></div><small id="labScope"></small>
           <div id="labEvidence" aria-live="polite"></div><button hidden id="labContinue">资料不完整，仍按现有内容发送</button>
@@ -112,7 +114,11 @@
         <div id="labQuick" class="row wrap"></div>
         <div id="labStatus" role="status"></div>
       </div>
-      <div class="lab-foot"><textarea id="labInput" rows="2" maxlength="1500" placeholder="问用途、实现方案，或说说你的使用场景…"></textarea><div class="row"><button id="labSetup" class="pill">配置 API</button><button id="labStream" class="pill" hidden aria-pressed="true">流式回答</button><button id="labSend" class="primary push">发送问题</button><button id="labStop" class="primary push" hidden>停止生成</button></div></div>
+      <div class="lab-foot">
+        <div class="row lab-limit"><label for="labLimit">输出上限</label><select id="labLimit" aria-describedby="labCost"><option value="3000">兼容 3,000</option><option value="8000" selected>标准 8,000</option><option value="16000">长答 16,000</option></select><small>Token · <span id="labCost">长答可能增加费用</span></small></div>
+        <textarea id="labInput" rows="2" maxlength="1500" placeholder="问用途、实现方案，或说说你的使用场景…"></textarea>
+        <div class="row"><button id="labSetup" class="pill">配置 API</button><button id="labStream" class="pill" hidden aria-pressed="true">流式回答</button><button id="labSend" class="primary push">发送问题</button><button id="labResume" class="primary push" hidden>继续回答</button><button id="labStop" class="primary push" hidden>停止生成</button></div>
+      </div>
     </dialog>
     <dialog id="notice" aria-labelledby="noticeTitle">
       <div class="notice-body">
@@ -120,20 +126,22 @@
         <h2 id="noticeTitle">使用与隐私声明</h2>
         <p>小Git书原项目由 bigww41 维护，XiaoGitPlus（小Git书增强版）由 duanju9 独立维护，用于发现公开的 GitHub 项目。项目、图片和商标归各自权利人所有。内容筛选可能遗漏或误判，外部链接和代码请自行核实。未成年人请在监护人指导下使用。</p>
         <p><b>联网范围</b>　网页版由 GitHub Pages 托管。公开浏览时默认自动加载可见封面，GitHub 和精选图片来源站点可收到 IP 地址等网络信息。缺少配图时，Android 可按公开仓库名向 GitHub 请求预览图。可在设置开启「封面省流」。联网搜索词、榜单条件和启用个性化后的推荐主题会发往 GitHub，部分服务位于境外。</p>
-        <p><b>查找与分支</b>　提交 GitHub 地址会定位公开仓库；查询分支、社区维护版或比较差异时会请求 GitHub 的公开元数据、提交、目录或文件。中文别名、个人版本选择和分类偏好独立保存在本机，不自动同步或交给模型。分支与维护版不代表官方或安全，比较结果可能不完整。</p>
+        <p><b>查找与分支</b>　普通相关度搜索和 AI 探索首批可能用项目名、内置公开作者或用途关键词向 GitHub 补查，连同主搜索最多 3 次。提交 GitHub 地址会定位公开仓库；查询分支、社区维护版或比较差异时会请求 GitHub 的公开元数据、提交、目录或文件。中文别名、个人版本选择和分类偏好独立保存在本机，不自动同步或交给模型。分支与维护版不代表官方或安全，比较结果可能不完整。</p>
         <p><b>GitHub 读取方式</b>　未登录可公开浏览。登录后，搜索、分支、版本比较、目录、文件、研究、资料核验、订阅与更新等使用 GitHub 官方 API，GitHub 可将请求与该账号关联。权限不足、授权失效、超时或限流不会改用匿名请求。搜索与其他请求分别计额，确认仓库公开性可能额外消耗额度。登录后的活跃榜按近期推送项目的总 Star 排序，不读取 Trending 网页。外链和图片不携带应用的账号令牌。</p>
         <p><b>项目分类</b>　多维筛选在本机进行；分类修正只存本机，不进入同步、备份或 AI。联网扩搜需确认公开检索词。主动核验或开启本次前台补全后，读取 GitHub 公开仓库信息、说明和近期发布。单仓核验另可勾选检查默认分支的 Skill 文件名，不读取技能文件内容或执行代码。核验默认仅留本次页面；另行开启后可在本机缓存结构化结论 72 小时，可随时清除。分类与关系需自行核实。</p>
-        <p><b>本机数据</b>　收藏、点赞、留言、关注、设置及 AI 用量保存在当前浏览器，直到自行清除或系统移除。收藏分组、状态和备注不参与自动同步或 AI 请求，取消收藏后保留。研究卡、试用记录、笔记和主动另存的问答是独立的本机明文记录。可在设置中更改选择、清空本机数据。</p>
+        <p><b>本机数据</b>　收藏、点赞、留言、关注、设置及 AI 用量保存在当前浏览器，直到自行清除或系统移除。分组不发给 AI，默认仅存本机。状态和备注不参与云同步或 AI 请求，取消收藏后本机保留。研究卡、试用记录、笔记和主动另存的问答是独立的本机明文记录。可在设置中更改选择、清空本机数据。</p>
         <p><b>目标组合工作台</b>　分组目标、组合方案与另存的任务书仅在本机明文保存，不参与推荐、同步或基础备份。取消收藏或删除分组不会删除已存方案。整组拆解无需联网；确认后才到 GitHub 核验公开资料或搜索缺口。可选 AI 复核只发送预览中的任务书与指令，可能产生费用。导出或复制前请检查需求和用途，不要填写密钥。</p>
         <p><b>教程续读</b>　单独开启后，仅在本机保留最近 150 份公开文档的仓库、文件路径、版本、定位摘要、时间及进度。续读记录不参与推荐、问答、同步或导出。可在收藏中忘记单篇，在设置中关闭或清空。离线书架原有的进度和手动迁移独立保留。</p>
         <p><b>导出与迁移</b>　基础备份和 Markdown 导出是明文，可能含私人资料。加密迁移用独立口令，丢失无法找回。请在预览后再确认合并或保存，留意所选位置是否会上传云盘。导入会锁定原同步，重新启用后基础资料按同步设置合并。</p>
+        <p><b>找同类与写稿</b>　默认只用已有资料。点击搜 GitHub 才提交显示的公开关键词；点击取材才按所选公开仓库核对默认分支的资料，深度取材可包括源码和自行指定的 Skill 文件，不执行。选题角度不参与搜索。进入问答只预填问题，手动发送才会交给所配模型并可能计费，适用原有问答同步设置。复制或导出前请核对来源、隐私和转载许可，不代表已实测。</p>
         <p><b>离线与更新</b>　手动保存的公开文档、进度和项目订阅默认只存本机，清空时一并删除。订阅、维护核对及更新检查会请求 GitHub。Android 可选择启动时检查本应用正式版，默认关闭，不会自动下载安装。</p>
         <p><b>开源助手</b>　检索和待办在本机整理。确认联网查找、打开仓库、读取公开资料时会访问 GitHub。项目研究卡另行确认后才将当次公开摘录发给模型。试用计划只供参考，不自动安装或执行。</p>
         <p><b>双语阅读</b>　项目简介、公开文档、帖子与应用内 GitHub 原版页的英文段落交给本机英中翻译服务（127.0.0.1:5178），不使用模型 API 或在线翻译网站。切到原文停止请求。浏览器最多缓存 300 条简介；正文译文只在内存中保留。服务未启动时显示原文。机器翻译仅供参考。</p>
-        <p><b>可选 AI</b>　使用 AI 时，需求、提示词、相关项目摘要及启用个性化后的偏好可能发送至 DeepSeek 或自选接口。项目问答还会发送公开 README、自动或深度模式下的目录、文档与源码摘录和近期对话。资料缓存有效期 30 分钟。自动 AI 推荐另需开启。请勿在问答中输入敏感信息，生成结果请核实。默认不保存密钥。</p>
-        <p><b>GitHub 账号</b>　可选登录，令牌只交给 GitHub，不提供给模型。安卓和 Windows 一键登录会将短时有效的设备码写入剪贴板并打开 GitHub 官网。请勿分享设备码。本地收藏和 GitHub Star 相互独立，确认的加星、发帖和评论等操作会更改 GitHub 上的公开内容，退出账号不会撤销这些操作。</p>
+        <p><b>可选 AI</b>　使用 AI 时，需求、提示词、相关项目摘要及启用个性化后的偏好可能发送至 DeepSeek 或自选接口。项目问答还会发送公开 README、自动或深度模式下的目录、文档与源码摘录和近期对话。资料缓存有效期 30 分钟。点「继续回答」会重发本轮上下文和未完回答的末段，可能额外计费。自动 AI 推荐另需开启。请勿在问答中输入敏感信息，生成结果请核实。默认不保存密钥。</p>
+        <p><b>GitHub 账号</b>　可选登录，令牌只交给 GitHub，不提供给模型。安卓和 Windows 一键登录会将短时有效的设备码写入剪贴板并打开 GitHub 官网。请勿分享设备码。安卓可选在本机加密保持登录。登录后会读取最近一页 Star，仅用公开项目标注星标，不发送本机收藏清单。本地收藏和 GitHub Star 相互独立，确认的加星、发帖和评论等操作会更改 GitHub 上的公开内容，退出账号不会撤销这些操作。</p>
+        <p><b>作者搜索</b>　@账号、作者:账号 或 GitHub 个人主页用于查询该账号的公开项目。「找相近作者」只把输入的账号片段交给 GitHub 查找候选，不发给 AI。</p>
         <p>本站原创代码采用 MIT 许可。<a href="https://github.com/duanju9/XiaoGitPlus/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">许可全文</a> · <a href="https://github.com/duanju9/XiaoGitPlus/issues/new" target="_blank" rel="noopener noreferrer">内容举报与反馈</a>（公开，请勿提交个人信息）</p>
-        <p><b>可选加密同步</b>　默认关闭。安卓与 Windows 端经单独授权后，可将本机收藏、点赞、关注、历史、兴趣、阅读模式、自定义规则和可选问答记录加密存入 GitHub Secret Gist。知晓链接的人可获取密文。口令不上传，忘记无法找回。清除本机数据不删除云端及其历史版本。</p>
+        <p><b>可选加密同步</b>　默认关闭。安卓与 Windows 端经单独授权后，可将本机收藏、点赞、关注、屏蔽、历史、兴趣、阅读模式和自定义规则加密存入 GitHub Secret Gist。收藏夹名称与项目归属、新问答分别选择是否同步。知晓链接的人可获取密文。口令不上传，忘记无法找回。清除本机数据不删除云端及其历史版本。</p>
         <div class="prefs" id="firstChoices">
           <label><input type="checkbox" id="firstPersonal">个性化推荐</label>
           <small>根据收藏、点赞、关注和已有浏览记录调整排序及检索主题。</small>
@@ -187,6 +195,7 @@
     <script src="/resume.js" data-suite></script>
     <script src="/reader.js"></script>
     <script src="/favorites.js"></script>
+    <script src="/foldersync.js" data-suite></script>
     <script src="/releases.js"></script>
     <script src="/inbox.js"></script>
     <script src="/backup.js" data-suite></script>
@@ -212,6 +221,8 @@
     <script src="/covers.js" data-suite></script>
     <script src="/blueprint.js" data-suite></script>
     <script src="/studio.js" data-suite></script>
+    <script src="/column.js" data-suite></script>
+    <script src="/creator.js" data-suite></script>
     <script type="module" src="/app.js"></script>
   </body>
 </html>

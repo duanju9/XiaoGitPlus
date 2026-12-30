@@ -83,6 +83,7 @@
     隐私优先:'privacy', 一键部署:'one click deploy', 老设备复活:'low end', 'AI 改造':'vibe coding',
     免费:'free', 无需注册:'no login', 完全离线:'offline', 翻译:'translation', 语音识别:'speech recognition',
     图片:'image', 视频:'video', 音乐:'music', 知识库:'knowledge base', 笔记:'notes', 大模型:'llm',
+    多智能体协作:'multi-agent',
     adobe:'adobe', photoshop:'photoshop', illustrator:'illustrator', acrobat:'acrobat'
   }));
   // Public spelling, GitHub topic, and (when different) the term to use
@@ -131,6 +132,7 @@
     const filters = {};
     for (const c of plan.clauses) (filters[c.key] ??= []).push(...c.values);
     const all = agentQueries(filters);
+    if (plan.keywords.includes('多智能体协作')) all.push('multi-agent','coding agents workspace','topic:agent-orchestration');
     if (all.length && words.length) all.unshift(all[0]+' '+words[0]);
     if (has('开源平替') && plan.keywords.includes('adobe')) all.push('adobe alternative', 'photoshop alternative', 'illustrator alternative');
     if (has('AI 改造')) all.push('vibe coding template', 'ai template', 'topic:vibe-coding');

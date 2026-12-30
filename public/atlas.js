@@ -321,7 +321,9 @@
     form('框架与 SDK',toolkit);
     role('开发 Agent',toolkit || building || mcpSdk);
     if (toolkit) type(identity(/\bsdk\b|开发包/)?'库与组件':'框架',toolkit);
-    const operating = identity(/(?:运行|部署|托管|管理|监控) ?(?:和管理|多个|多|ai ?|开源)?(?:智能体| ?agents?\b)|(?:智能体|agent) ?(?:管理|运行|托管)?平台|\b(?:run|host|manage|deploy|monitor) (?:your |multiple )?(?:ai |llm |coding )?agents\b|\b(?:agent[ -](?:ops|runtime|platform|orchestrator)|agentops)\b/,'运行、部署或管理智能体');
+    const workspace = !toolkit && identity(/\b(?:multi[ -]?|coding[ -]|ai[ -])agents?[ -](?:workbench|workspace|ide)\b|\b(?:workbench|workspace|ide) for (?:multiple |parallel )?(?:coding |ai )agents\b|(?:多|编程|编码) ?(?:智能体|agents?\b) ?(?:协作|桌面)?工作台|\borchestrate agents in (?:separate |parallel )?workspaces\b/,'用于管理多个编程智能体的工作台');
+    if (!primary && workspace) type('大工具',workspace);
+    const operating = workspace || identity(/(?:运行|部署|托管|管理|监控) ?(?:和管理|多个|多|ai ?|开源)?(?:智能体| ?agents?\b)|(?:智能体|agent) ?(?:管理|运行|托管)?平台|\b(?:run|host|manage|deploy|monitor) (?:your |multiple )?(?:ai |llm |coding )?agents\b|\b(?:agent[ -](?:ops|runtime|platform|orchestrator)|agentops)\b/,'运行、部署或管理智能体');
     role('运行与管理',operating);
     const target = identity(/(?:给|供|为|面向|专为|适用于|用于) ?(?:ai ?|编程|编码|代码|大模型|各类)?(?:智能体|agents?\b) ?(?:调用|使用|用|执行|操作|设计|打造|准备|集成|的|而建)|\b(?:tools?|tools? kit|utilities|browser|cli|api|connector|automation|search|interface|built|designed|made|optimized|tooling) (?:specifically )?for (?:[\w-]+ ){0,2}agents?\b|\b(?:agents?[ -](?:tools?|friendly|first)|agentic tools?)\b|(?:智能体|agent) ?(?:可调用|专用|工具)/,'明确供智能体调用或使用') || named(/(?<!user[ -])\bagent[ -](?:tools?|friendly)\b/);
     const rule = artifact(/\b(?:cursor[ -]rules?|agent (?:instructions|rules))\b|(?:智能体|agent|cursor|claude code) ?(?:指令集|规则集?|行为规则)/,'助手指令或规则集') ||

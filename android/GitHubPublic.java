@@ -28,7 +28,7 @@ final class GitHubPublic {
     private static final Pattern CONTROL=Pattern.compile("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]");
     private static final Pattern BAD_PART=Pattern.compile("[\\\\/?#%]");
     private static final Pattern BAD_REF=Pattern.compile("[\\s\\p{Z}~^:*\\[]");
-    private enum Kind { META, SEARCH, FORKS, RELEASES, RELEASE, FILE, RAW, BRANCHES, BRANCH, REFS, REF, COMMIT, COMPARE, TREE }
+    private enum Kind { META, SEARCH, AUTHORS, FORKS, RELEASES, RELEASE, FILE, RAW, BRANCHES, BRANCH, REFS, REF, COMMIT, COMPARE, TREE }
 
     String handle(String input,String user,String secret,BooleanSupplier active) {
         if (user.isEmpty() || secret.isEmpty()) return "{\"status\":401,\"data\":false}";
@@ -120,6 +120,8 @@ final class GitHubPublic {
     }
     private JSONObject get(String path,boolean raw,String secret,BooleanSupplier active) throws IOException,JSONException {
         if (path.length()>8192) return failure(400);
+        if (!raw && path.matches("/search/users[?]per_page=10&q=[A-Za-z0-9][A-Za-z0-9-]{0,37}[A-Za-z0-9]%20in%3Alogin") && !path.contains("--"))
+            return fetch(path,Kind.AUTHORS,secret,active);
         Matcher search=SEARCH.matcher(path);
         if (!raw && search.lookingAt()) {
             String q=component(path.substring(search.end()));
@@ -184,7 +186,8 @@ final class GitHubPublic {
     }
     private JSONObject fetch(String path,Kind kind,String secret,BooleanSupplier active) throws IOException,JSONException {
         if (!active.getAsBoolean()) return failure(409);
-        JSONObject blocked=blocked(kind==Kind.SEARCH);
+        boolean search=kind==Kind.SEARCH || kind==Kind.AUTHORS;
+        JSONObject blocked=blocked(search);
         if (blocked!=null) return blocked;
         HttpURLConnection c=(HttpURLConnection)new URL(API+path).openConnection();
         try {
@@ -199,7 +202,7 @@ final class GitHubPublic {
             number(result,"remaining",c.getHeaderField("X-RateLimit-Remaining"));
             number(result,"reset",c.getHeaderField("X-RateLimit-Reset"));
             number(result,"retryAfter",c.getHeaderField("Retry-After"));
-            account(kind==Kind.SEARCH,result);
+            account(search,result);
             if (kind==Kind.META && (status==301 || status==302 || status==307 || status==308)) {
                 String loc=c.getHeaderField("Location");
                 if (loc!=null) {
@@ -263,6 +266,13 @@ final class GitHubPublic {
             JSONObject value=view.project(item);
             if (value!=null) safe.put(value);
         }
+        return safe;
+    }
+    static JSONArray starPage(JSONArray page) throws JSONException {
+        if (page==null || page.length()>20) throw new JSONException("Unexpected Star page");
+        JSONArray safe=rows(page,r->repo(r,false));
+        // Preserve pagination without exposing a single private repository field.
+        if (page.length()==20) while (safe.length()<20) safe.put(new JSONObject().put("private",true));
         return safe;
     }
     private static JSONObject repo(JSONObject obj,boolean links) throws JSONException {
@@ -331,6 +341,14 @@ final class GitHubPublic {
                 if (path.startsWith("/repos/")) return path.equalsIgnoreCase("/repos/"+meta.getString("full_name")) ? meta : null;
                 Object id=meta.opt("id");
                 return (id instanceof Integer || id instanceof Long) && path.equals("/repositories/"+id) ? meta : null;
+            case AUTHORS:
+                JSONArray authors=obj.getJSONArray("items");
+                if (authors.length()>10) throw new JSONException("Unexpected page");
+                return new JSONObject().put("items",rows(authors,r->{
+                    if (!(r.opt("login") instanceof String) || !("User".equals(r.opt("type")) || "Organization".equals(r.opt("type")))) return null;
+                    String login=r.getString("login");
+                    return !login.contains("--") && login.matches("[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?") ? pick(r,"login","type") : null;
+                }));
             case SEARCH:
                 JSONArray items=obj.getJSONArray("items");
                 if (items.length()>24) throw new JSONException("Unexpected page");

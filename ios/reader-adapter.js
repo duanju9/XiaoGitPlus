@@ -46,7 +46,7 @@ function configure(base,value){
   if(endpoint!==base)clear();
   if(value){endpoint=base;secret=value;}
 }
-async function chat(base,body,signal=AbortSignal.timeout(65000)){
+async function chat(base,body,signal=AbortSignal.timeout(JSON.parse(body).max_tokens>600 ? 300000 : 65000)){
   if(!secret||endpoint!==base)throw Error('请先为当前接口配置 API Key');
   return fetch(base+'/chat/completions',{method:'POST',credentials:'omit',redirect:'error',cache:'no-store',
     referrerPolicy:'no-referrer',signal,body,headers:{'Content-Type':'application/json',Authorization:'Bearer '+secret}});

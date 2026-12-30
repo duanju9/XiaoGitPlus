@@ -32,6 +32,16 @@
 #xgit-reader .xr-translation-status { margin-left:auto; font-size:12px; line-height:1.4; color:var(--xr-dim); }
 #xgit-reader .xr-language .xr-retry { color:var(--xr-red); font-size:13px; min-height:34px; padding:4px 8px; flex:none; }
 #xgit-reader .xr-language .xr-retry[hidden] { display:none; }
+#xgit-reader .xr-btn.xr-save {
+  flex:none; width:5.4em; min-height:38px; padding:6px 0; white-space:nowrap;
+  font-size:13px; color:var(--xga-hot,#bf2445); background:var(--xga-blush,#ffedf1);
+}
+#xgit-reader .xr-save[aria-pressed=true] { background:#ba2047; color:white; }
+#xgit-reader .xr-status.xr-save-notice {
+  position:absolute; z-index:4; bottom:calc(22px + env(safe-area-inset-bottom,0px));
+  align-self:center; width:max-content; max-width:90%; padding:10px 16px;
+  border-radius:18px; color:#fff; background:#1e2c43; pointer-events:none;
+}
 #xgit-reader [data-xbi=both] .xbi-zh { color:#202e47; border-inline-start-color:#edb5c2; }
 #xgit-reader [data-xbi=both] .xbi-en { color:#404c60; }
 #xgit-reader .xr-bar {
@@ -99,8 +109,9 @@
 #xgit-reader :is(.xr-wide,.xr-soft) { color: #334267; background: #e9edf6; }
 #xgit-reader .xr-wide { width: 100%; min-height: 46px; }
 #xgit-reader .xr-primary { color: white; background: var(--xr-red); }
-#xgit-reader .xr-starred { color: #865300; background: #fff1c8; }
+#xgit-reader .xr-starred { color: #4b3400; background: #ffcf4a; }
 #xgit-reader .xr-star { max-width: 46%; }
+#xgit-reader .xr-star .xr-btn { min-height: 44px; }
 #xgit-reader .xr-tabs {
   display: flex;
   gap: 2px;
@@ -233,6 +244,8 @@
   background: #fafbfe;
 }
 @media (max-width: 360px) {
+  #xgit-reader .xr-language { gap:4px; padding-inline:6px; }
+  #xgit-reader .xr-language .reading-modes { min-width:145px; }
   #xgit-reader .xr-tabs .xr-btn { font-size: 13px; }
   #xgit-reader .xr-card { padding: 12px; }
   #xgit-reader .xr-content { padding-inline: 9px; }

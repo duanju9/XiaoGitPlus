@@ -47,7 +47,7 @@ try{
         else if(path==='/repos/'+project)data=meta;
         else if(path.endsWith('/readme'))data={type:'file',encoding:'base64',content:md,path:'README.mdx'};
         else if(path.endsWith('/git/trees/HEAD?recursive=1'))data={tree:['Screen','I2C-Port','Keyboard','Schematic'].map(s=>({path:s+'/README.md',type:'blob'}))};
-        else if(path==='/user/starred/'+project)data=true;
+        else if(path==='/user/starred/'+project)return reply(id,{status:204,data:true});
         else throw Error('unexpected path: '+path);
       }
       reply(id,{status:200,data});

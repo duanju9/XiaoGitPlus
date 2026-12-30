@@ -7,23 +7,27 @@
     0:'无法确认网络响应，请刷新核实后再操作', 400:'请求无效，请检查 Client ID 并启用 Device Flow',
     401:'请连接 GitHub 账号，或重新授权',403:'访问被拒绝，请检查授权范围和仓库权限',
     404:'未找到内容或无权访问',409:'账号或内容已变化，请刷新',413:'内容过大，请到 GitHub 阅读',
-    422:'GitHub 未接受内容，请检查输入和仓库规则',429:'GitHub 请求已达限额，请稍后重试',507:'无法加密保存，请取消勾选后重试',
+    422:'GitHub 未接受内容，请检查输入和仓库规则',423:'暂时无法使用 Android 密钥库，请解锁设备后重试。',
+    429:'GitHub 请求已达限额，请稍后重试',507:'无法更新本机登录凭据，请检查设备存储后重试。',
   };
   function error(status, message) { return Object.assign(Error(message || messages[status] || `GitHub 返回 ${status}`),{status}); }
   let profile=null, session='', revision=0, attempt=0, timer, starting, initialized=false, unknown=false, expired=false;
-  let reads=new AbortController(),checking,denied=false;
+  let reads=new AbortController(),checking,denied=false,retaining=false;
   const checked=new Map(),quota=new Map();
   const native = () => window.xgitMobile?.github;
+  const canKeep = () => !!native() && !window.xgitDesktop;
   async function invoke(action, data) {
     const result = await native()(action,data);
     if (!(result.status>=200 && result.status<300)) throw error(result.status);
+    if(action==='api' && data.path.startsWith('/user/starred/') && result.status!==204)throw error(502);
     return result.data;
   }
   function setProfile(p,failed=false,restored=false) {
-    reads.abort(); reads=new AbortController(); checked.clear(); quota.clear(); unknown=failed; expired=denied=false;checking=null;
-    revision++; profile = p?.login ? { login:p.login,saved:!!p.saved,avatar_url:`https://github.com/${p.login}.png?size=80` } : null;
+    reads.abort(); reads=new AbortController(); checked.clear(); quota.clear(); unknown=failed; expired=denied=retaining=false;checking=null;
+    revision++; profile = p?.login ? { login:p.login,saved:p.saved===true,avatar_url:`https://github.com/${p.login}.png?size=80` } : null;
     document.querySelector('#ghHome')?.classList.toggle('signed-in',!!profile);
     window.dispatchEvent(Object.assign(new Event('xgit-account-changed'),{restored}));
+    updateChannel();
   }
   const repoPattern = /^[a-zA-Z0-9-]+\/[a-zA-Z0-9_.-]+$/;
   // Read-only public REST transport, separate from Star/Issue/GraphQL and Gist.
@@ -33,11 +37,25 @@
   function updateChannel(){
     const label=document.querySelector('#githubChannel');if(label)label.textContent=channel();
     for(const el of document.querySelectorAll('#xgit-reader [data-github-channel]'))el.textContent=channel();
+    const kept=profile?.saved;
+    for(const el of document.querySelectorAll('[data-github-retention]'))el.textContent=!canKeep()||unknown||!profile?'':
+      kept?'已在此设备加密保存':'仅本次 · 可在管理账号中开启保持登录';
     if($('#ghName'))$('#ghName').textContent=(profile?'@'+profile.login+' · ':'')+channel();
-    if($('#ghState'))$('#ghState').textContent=unknown?'暂时无法读取已保存的登录。':profile?.saved?'已在设备上加密保存。':'仅在本次运行有效。';
+    if($('#ghState'))$('#ghState').textContent=unknown&&denied?'请使用原账号重新授权。授权成功前不会替换本机凭据。':
+      unknown?'暂时无法读取已保存的登录。请解锁设备后点「检查登录」。':
+      !canKeep()?'仅在本次运行有效。':kept?'已在此设备加密保存，重启应用后可恢复。GitHub 授权过期或被撤销后仍需重新授权。':
+      expired?'仅本次登录。请先核验或重新授权，再开启保持登录。':
+      '仅本次登录。系统回收应用或重启后需重新登录。可用 Android 密钥库加密保存当前登录，无需再次授权。';
+    const retain=$('#ghRetain');
+    if(retain){
+      retain.hidden=!profile||unknown;
+      retain.textContent=kept?'改为仅本次登录':'在此设备保持登录';
+      retain.disabled=retaining||!!checking||(!kept&&expired);
+    }
+    for(const action of ['#ghCheck','#ghReconnect'])if($(action))$(action).disabled=retaining||!!checking;
   }
   function readError(status,bucket='core') {
-    if (status===401 && denied) return 'GitHub 未接受当前授权（401）。请重新授权，无需先退出账号。';
+    if (status===401 && denied) return 'GitHub 未接受当前授权（401），令牌可能已过期或被撤销。请重新授权，无需先退出账号。';
     if (unknown && status===401) return '暂时读不到已保存的 GitHub 登录。点「重新读取」重试，或在设置中检查登录。';
     if (status===401) return profile?'GitHub 拒绝了本次读取（401）。点「重新读取」核验当前账号，或在设置中检查登录。':'GitHub 拒绝了未登录的读取请求（401）。可重试或连接 GitHub 账号。';
     if (status===403) return 'GitHub 拒绝访问（403），请检查仓库权限或稍后再试。';
@@ -69,6 +87,8 @@
     } else if(url.startsWith(apiRoot+'/'))path=url.slice(apiRoot.length);
     else throw error(403);
     if(path.length>8192)throw error(400);
+    if(/^\/search\/users\?per_page=10&q=(?![A-Za-z0-9-]*--)[A-Za-z0-9][A-Za-z0-9-]{0,37}[A-Za-z0-9]%20in%3Alogin$/.test(path))
+      return {path,bucket:'search',authors:true,raw:false};
     const search=path.match(/^\/search\/repositories\?per_page=24&page=(?:[1-9]|[1-3]\d|40)(?:&sort=(?:stars|updated))?&q=([^&]+)$/);
     if(search){
       const q=decodeURIComponent(search[1]);
@@ -98,10 +118,35 @@
     return copy;
   }
   const visible=x=>x && typeof x==='object' && (x.private===undefined || x.private===false) && (x.visibility===undefined || x.visibility==='public');
+  function authorRows(data) {
+    if(!visible(data) || !Array.isArray(data.items) || data.items.length>10)throw error(502);
+    return data.items.filter(x=>visible(x) && typeof x.login==='string' && /^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?$/i.test(x.login) &&
+      !x.login.includes('--') && ['User','Organization'].includes(x.type)).map(({login,type})=>({login,type}));
+  }
+  // Opt-in only. Use the same narrow URL for guests, browser PATs and both
+  // native transports. Profile metadata, email and avatars are not needed.
+  async function searchAuthors(term,{signal}={}) {
+    if(typeof term!=='string' || !/^[a-z0-9][a-z0-9-]{0,37}[a-z0-9]$/i.test(term) || term.includes('--') || /\bsk-[\w-]{12}/i.test(term))throw error(400);
+    const url=apiRoot+'/search/users?per_page=10&q='+term+'%20in%3Alogin';
+    if(!initialized)await init();
+    const stamp=revision;
+    const res=await githubFetch(url,{signal,method:'GET',redirect:'error',referrerPolicy:'no-referrer',credentials:'omit',cache:'no-store',headers:{Accept:'application/vnd.github+json'}});
+    if(res.redirected || res.url && res.url!==url)throw error(403);
+    if(res.status!==200){
+      const code=res.status===403 && (res.headers.get('x-ratelimit-remaining')==='0' || res.headers.has('retry-after'))?429:res.status;
+      throw error(code,readError(code,'search'));
+    }
+    if(Number(res.headers.get('content-length'))>262144)throw error(413);
+    const rows=authorRows(await res.json());
+    if(signal?.aborted)throw new DOMException('已停止','AbortError');
+    if(stamp!==revision)throw error(409);
+    return rows;
+  }
   function publicResult(route,data) {
     const {repo,sub,bucket,path,raw}=route;
     if(raw)return typeof data==='string'?data:null;
     if(!visible(data))return null;
+    if(route.authors)return {items:authorRows(data)};
     if(bucket==='search')return Array.isArray(data?.items)?{items:data.items.filter(publicRepo).map(x=>repoView(x))}:null;
     if(!sub){
       if(!publicRepo(data) || (repo?data.full_name.toLowerCase()!==repo.toLowerCase():String(data.id)!==path.split('/')[2]))return null;
@@ -232,10 +277,19 @@
     }
   }
   async function http(path, method='GET', body, token=session) {
-    const stamp=revision;
+    const stamp=revision,life=reads.signal;
+    // A failed Star/Issue request is never replayed, nor does it log the
+    // account out. Ignore late failures from before a login check.
+    const failure=status=>{
+      if(status!==401 || path==='/user')return error(status);
+      if(stamp!==revision || life.aborted)return error(409);
+      if(!profile)return error(status);
+      expired=true;updateChannel();
+      return error(401,denied?readError(401):'GitHub 拒绝了本次请求（401）。请在账号管理中点「检查登录」。');
+    };
     let data;
     if (native() && profile) {
-      data = await invoke('api',{path,method,body,as:profile.login});
+      data = await invoke('api',{path,method,body,as:profile.login}).catch(e=>{throw e.status===401?failure(401):e;});
     } else {
       if (profile && !token) throw error(401,readError(401));
       const headers={Accept:'application/vnd.github+json'};
@@ -243,7 +297,8 @@
       if (body) headers['Content-Type']='application/json';
       const r=await fetch('https://api.github.com'+path,{method,body:body?JSON.stringify(body):undefined,headers,
         credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',cache:'no-store',signal:AbortSignal.timeout(20000)}).catch(()=>{throw error(0)});
-      if(!r.ok) throw error(r.headers.get('X-RateLimit-Remaining')==='0'?429:r.status);
+      if(!r.ok) throw failure(r.headers.get('X-RateLimit-Remaining')==='0'?429:r.status);
+      if(path.startsWith('/user/starred/') && r.status!==204)throw error(502);
       if(path==='/user' && (r.status!==200 || r.redirected || r.url && r.url!==apiRoot+path))throw error(502);
       data=r.status===204 ? true : await r.json();
     }
@@ -255,6 +310,7 @@
   function recheck(){
     if(!initialized)return init().then(recheck);
     if(checking)return checking;
+    if(retaining)return Promise.reject(error(409,'正在更新本机登录设置，请稍后核验。'));
     if(!requiresApi())return Promise.reject(error(409,'当前未登录 GitHub。'));
     const stamp=revision,old=profile?.login,restoring=unknown;
     const verify=async()=>{
@@ -273,6 +329,7 @@
         if(restoring)setProfile(p,false,true);
         else {
           reads.abort();reads=new AbortController();checked.clear();expired=denied=false;
+          if(native() && typeof p.saved==='boolean')profile.saved=p.saved;
         }
         updateChannel();return profile;
       } catch(e){
@@ -284,10 +341,10 @@
         throw error(code,reason||readError(code));
       }
     };
-    const task=verify().finally(()=>{if(checking===task)checking=null;});
-    checking=task;return task;
+    const task=verify().finally(()=>{if(checking===task){checking=null;updateChannel();}});
+    checking=task;updateChannel();return task;
   }
-  async function request(path,{method='GET',body}={}) {
+  async function request(path,{method='GET',body,repoId,onStarTarget}={}) {
     if(!initialized)await init();
     if(unknown)throw error(401,readError(401));
     if (path.includes('..') || path.includes('/./') || !/^\/[\w./-]+(?:\?[\w=&]+)?$/.test(path)) throw error(400);
@@ -303,8 +360,16 @@
     if (!profile && (method!=='GET' || route.startsWith('/user/'))) throw error(401);
     if (match && method==='GET' && match[2] && !/^\/(readme|releases|git\/trees\/HEAD|issues(?:\/\d+(?:\/comments)?|\/comments\/\d+)?)$/.test(match[2])) throw error(403);
     if (repo && profile) {
-      const meta=await http('/repos/'+repo);
+      // A 404 on the repository proof is NOT a negative Star verdict.
+      const meta=await http('/repos/'+repo).catch(e=>{if(star && e.status===404)throw error(403,'找不到公开仓库，无法核对 Star');throw e;});
       if(meta.private!==false || (meta.visibility && meta.visibility!=='public') || meta.full_name?.toLowerCase()!==repo.toLowerCase()) throw error(403,'只支持公开仓库');
+      if(star){
+        // Old local cards can have a name but no numeric ID. Bind even a
+        // negative Star response (404) to the repository checked here.
+        if(!Number.isSafeInteger(meta.id)||meta.id<=0)throw error(409,'未能核实仓库编号，请重新搜索后核对');
+        if((method!=='GET'||repoId!=null) && meta.id!==repoId)throw error(409,'仓库身份已变化，请重新搜索后核对');
+        if(method==='GET' && revision===stamp)onStarTarget?.(meta.id);
+      }
       if (method==='GET' && match && !match[2]) return meta;
     }
     if (method!=='GET' && !graphql) {
@@ -321,9 +386,11 @@
     }
     if (revision!==stamp) throw error(409);
     const data=await http(path,method,body);
+    if(star && data!==true)throw error(502,'无法确认 GitHub Star 状态');
     if (graphql && data.data?.repository?.isPrivate) throw error(403);
     if (route==='/user/starred') {
-      const items=data.filter(r=>r.private===false); items.hasNextPage=data.length===20; return items;
+      if(!Array.isArray(data))throw error(502);
+      const items=data.filter(publicRepo); items.hasNextPage=data.length===20; return items;
     }
     return data;
   }
@@ -336,9 +403,29 @@
     const msg=$('#ghMsg');if(!msg)return;
     msg.textContent=text;msg.classList.toggle('verified',verified);
   }
+  async function changeRetention(){
+    if(!canKeep()||!profile||unknown||retaining||checking||(!profile.saved&&expired))return;
+    const stamp=revision,as=profile.login,remember=!profile.saved;
+    retaining=true;updateChannel();
+    status(remember?'正在核验原账号并加密保存…':'正在移除设备上保存的登录…');
+    try {
+      const result=await invoke('retain',{as,remember});
+      if(stamp!==revision)return;
+      if(result?.login!==as || result.saved!==remember)throw error(409);
+      // Same identity, same token: don't reset drafts, sync, quotas or reads.
+      profile.saved=remember;
+      if($('#ghRetain'))status(remember?'已开启保持登录。':expired?'已移除保存的凭据，仍需核验或重新授权。':'已移除保存的凭据，本次仍保持登录。',true);
+    } catch(e){
+      if(stamp!==revision)return;
+      const code=e?.status||0;
+      if(code===401&&remember)expired=denied=true;
+      if($('#ghRetain'))status(!code?'未能确认保存结果，请点「检查登录」核对。':
+        code===409?'无法核对原账号或保存状态，请点「检查登录」核对。':readError(code));
+    } finally {if(stamp===revision){retaining=false;updateChannel();}}
+  }
   function done(p) {setProfile(p);dismiss();}
   async function login(device) {
-    abort(); const seq=attempt, remember=!!$('#ghKeep')?.checked;
+    abort(); const seq=attempt, remember=canKeep()&&!!$('#ghKeep')?.checked;
     const button=$('#ghConnect'); button.disabled=true;
     if($('#ghCode')) {$('#ghCode').hidden=true;$('#ghCode b').textContent='';$('#ghKeep').disabled=true;$('#ghClient').disabled=true;}
     function failed(message) {
@@ -410,7 +497,7 @@
           else if(p.error!=='authorization_pending')return failed('设备码无效或已过期，请重新获取。');
         }catch(e){
           if(seq!==attempt)return;
-          if(e.status!==0&&e.status!==429&&!(e.status>=500))return failed(e.message);
+          if(e.status===507 || e.status!==0&&e.status!==429&&!(e.status>=500))return failed(e.message);
           delay=Math.min(60000,delay+5000);status('暂时无法确认授权，稍后自动重查，请勿重复授权。');
         }finally{polling=false;}
         if(seq!==attempt)return;
@@ -423,10 +510,13 @@
   }
   function open(quick=false,save=false,gist=false,renew=false) {
     if(modal.open)return;
+    if(native()&&!initialized)return init().then(()=>open(quick,save,gist,renew));
     const device=!!native(),manage=requiresApi()&&!gist&&!renew;
     modal.dataset.gist=gist?'yes':'no';
     modal.innerHTML=`<div class="gh-top row"><strong>GitHub 账号</strong><button class="push pill" id="ghDismiss">关闭</button></div>
-      <div class="gh-body">${manage ? `<h3 id="ghName"></h3><p><span id="ghState"></span>检查登录只核验原账号，不会退出或改用游客模式。</p>
+      <div class="gh-body">${manage ? `<h3 id="ghName"></h3><p id="ghState"></p>
+      ${canKeep()?'<button id="ghRetain" class="primary" hidden></button>':''}
+      <small>检查登录只核验原账号，不会退出或改用游客模式。</small>
       <button id="ghCheck" class="primary">检查登录</button><p id="ghMsg" role="status"></p>
       <div class="row wrap"><button id="ghReconnect" class="pill">重新授权</button><button id="ghLogout" class="pill">退出并移除凭据</button></div>
       <p>退出只清除本机凭据。如需撤销授权，请前往 GitHub 设置。</p><a href="https://github.com/settings/applications" target="_blank" rel="noopener noreferrer">管理 GitHub 授权 ↗</a>` : `
@@ -439,7 +529,8 @@
       <section id="ghPat" ${device?'hidden':''}><p>仅在此处填 GitHub 访问令牌，勿填账号密码或 AI 密钥。按需授予最小权限：账号 Starring 读写、公开仓库 Issues 读写、Discussions 读取。细粒度令牌对他人仓库的操作可能受限。</p>
       <a href="https://github.com/settings/tokens?type=beta" target="_blank" rel="noopener noreferrer">在 GitHub 创建个人令牌 ↗</a>
       <input type="password" id="ghToken" placeholder="GitHub 访问令牌" autocomplete="off"></section>
-      ${device?'<label><input id="ghKeep" type="checkbox"> 在 Android 密钥库保护下保存</label>':'<small>网页仅在本次页面使用，刷新后需要重连。</small>'}
+      ${device?'<label><input id="ghKeep" type="checkbox"> 在此设备保持登录</label>':'<small>网页仅在本次页面使用，刷新后需要重连。</small>'}
+      ${canKeep()?'<small>勾选后用 Android 密钥库加密保存，重启后可恢复。未勾选时，系统回收应用后需重新登录。</small>':''}
       <button class="primary" id="ghConnect">${device?'一键登录 GitHub':'连接账号'}</button><p role="status" id="ghMsg"></p>`}</div>`;
     modal.showModal();
     if(window.xgitDesktop&&$('#ghKeep')){
@@ -450,14 +541,15 @@
     if(manage){
       updateChannel();
       if(denied)status(readError(401));
+      else if(expired)status('上次请求未获授权，请先点「检查登录」。');
+      if($('#ghRetain'))$('#ghRetain').onclick=changeRetention;
       const check=$('#ghCheck'),again=$('#ghReconnect');
       check.onclick=async()=>{
-        check.disabled=again.disabled=true;status('正在向 GitHub 核验原账号…');
+        status('正在向 GitHub 核验原账号…');
         try {
           const p=await recheck();
           if(check.isConnected)status('已核验 @'+p.login+'，可以重新读取。',true);
         }catch(e){if(check.isConnected)status(e.message);}
-        finally{check.disabled=again.disabled=false;}
       };
       again.onclick=()=>{dismiss();open(false,false,false,true);};
       $('#ghLogout').onclick=async()=>{try{await clear();dismiss();}catch(e){status(e.message);}};
@@ -480,7 +572,7 @@
         $('#ghToken').value='';$('#ghConnect').hidden=false;$('#ghConnect').textContent=pat?'连接账号':'一键登录 GitHub';$('#ghConnect').disabled=false;status('');
       };
       $('#ghConnect').onclick=()=>login($('#ghPat').hidden);
-      if(device&&quick===true){$('#ghKeep').checked=!!save;login(true);}
+      if(device&&quick===true){$('#ghKeep').checked=canKeep()&&save===true;login(true);}
     }
   }
   function cancel(){ if($('#ghConnect')&&native())invoke('cancel').catch(()=>{}); dismiss(); }
@@ -492,12 +584,13 @@
       const stamp=revision;
       if(native())try{
         const p=await invoke('current');
-        if(stamp===revision)setProfile(p,!p || typeof p.login!=='string');
+        const invalid=typeof p?.login!=='string' || (!p.login&&!!p.saved);
+        if(stamp===revision)setProfile(invalid?null:p,invalid);
       }catch{if(stamp===revision)setProfile(null,true);}
       initialized=true;
     })();
   }
-  window.xgitAccount=Object.freeze({user:()=>profile,request,githubFetch,requiresApi,readError,epoch:()=>revision,channel,recheck,
+  window.xgitAccount=Object.freeze({user:()=>profile,request,githubFetch,searchAuthors,requiresApi,readError,epoch:()=>revision,channel,recheck,
     needsCheck:()=>unknown||expired,renew:()=>open(false,false,false,true),
     open,syncLogin:()=>open(false,false,true),clear,init,back(){if(!modal.open)return false;cancel();return true;}});
 })();

@@ -1,7 +1,7 @@
 {
   "name": "xiaogit",
-  "version": "2.3.0",
-  "description": "小Git书增强版：发现 GitHub 项目、双语阅读、整理收藏夹，组合项目并导出 Agent 任务书。",
+  "version": "2.3.4",
+  "description": "小Git书增强版：中文探索 GitHub、双语阅读、收藏夹同步，找同类项目、整理带出处的初稿与 Agent 任务书。",
   "scripts": {
     "start": "node server.mjs",
     "build": "node build.mjs"

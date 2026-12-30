@@ -9,9 +9,10 @@ export APK_TOOLS=${APK_TOOLS:-../.apk-tools}
 export NODE_PATH="$PWD/.android-build/tests/node_modules${NODE_PATH:+:$NODE_PATH}"
 node --test android/blueprint-test.mjs
 node android/folder-test.mjs
+node android/folder-sync-test.mjs
 node android/studio-store-test.mjs
 for test in favorites-store-test releases-test readme-path-test research-test hardware-test discovery-test reports-test trials-test briefing-test appearance-test knowledge-test \
-  atlas-test probe-test relations-test intent-test lens-test shape-test skill-test search-api-test account-read-test finder-test versions-test versionview-test refread-test; do
+  atlas-test probe-test relations-test peers-test column-test intent-test lens-test shape-test skill-test search-api-test account-read-test retain-login-test finder-test author-match-test versions-test versionview-test refread-test; do
   node "android/$test.mjs"
 done
 node android/enrich-test.mjs --dom
@@ -31,7 +32,7 @@ javac --release 8 -encoding UTF-8 -d "$classes" android/{ProjectUrl,ChatTranspor
 java -cp "$classes" local.xiaogit.reader.BackupFileTest
 java -cp "$classes" local.xiaogit.reader.ProjectUrlTest
 java -cp "$classes" local.xiaogit.reader.ChatTransportTest
-for test in test recommend-test favorites-test studio-test inbox-test bookshelf-test resume-test covers-test backup-test journey-test transfer-test assistant-test atlasview-test skill-ui-test compact-test navigator-test auth-nav-test answers-test immersive-test sync-test; do
+for test in test recommend-test favorites-test studio-test inbox-test bookshelf-test resume-test covers-test backup-test journey-test transfer-test assistant-test atlasview-test skill-ui-test compact-test navigator-test auth-nav-test answers-test reader-save-test card-stars-test star-actions-test author-search-test creator-test smart-search-test immersive-test sync-test; do
   printf '\n== %s ==\n' "$test"
   node "android/$test.mjs" "$build"
 done

@@ -28,7 +28,7 @@ let endpoint='', remember=false, failed=false; const calls=[];
 const writes=[];
 const authEvents=[];let authMode='success';
 let logged=false,starred=false;
-const publicRepo={full_name:'team/demo',private:false,description:'demo'};
+const publicRepo={id:43,full_name:'team/demo',private:false,description:'demo'};
 const issue={number:17,id:417,title:'手机测试帖',body:'说明',state:'open',comments:2,user:{id:1,login:'tester'}};
 const comments=[{id:1,issue_url:'https://api.github.com/repos/team/demo/issues/17',body:'我发的',user:issue.user},{id:2,body:'其他人发的',user:{login:'other',id:2}}];
 function mockGitHub(action,params){
@@ -59,10 +59,10 @@ function mockGitHub(action,params){
  if(route.includes('events/public'))return ok([{public:true,repo:{name:'team/demo'},actor:{login:'friend'},type:'PushEvent'}]);
  if(route==='/graphql')return ok({data:{repository:{isPrivate:false,hasDiscussionsEnabled:true,discussions:{pageInfo:{},nodes:[{number:9,title:'讨论样本'}]}}}});
  if(method!=='GET') {
-   writes.push(params);if(method==='PUT'||method==='DELETE')starred=!starred;
+    writes.push(params);if(method==='PUT'||method==='DELETE'){starred=method==='PUT';return {status:204,data:true};}
    return ok(method==='POST'?issue:true);
  }
- if(route.startsWith('/user/starred/'))return starred?ok(true):{status:404};
+  if(route.startsWith('/user/starred/'))return starred?{status:204,data:true}:{status:404};
  if(route.endsWith('/issues'))return ok([issue]);
  if(route.endsWith('/issues/17'))return ok(issue);
  if(route.endsWith('/comments'))return ok(comments);
@@ -105,7 +105,7 @@ const mobile=asset('mobile.js').split('import("./app.js")')[0].replace(/^import 
 await w.eval(`(async()=>{${asset('github.js').replace('export async function','async function')}\n${mobile}\nawait (async()=>{${asset('app.js')}\n})();})()`);
 const wait=async fn=>{for(let i=0;i<80;i++){if(fn())return;await new Promise(r=>setTimeout(r,15))}throw Error('Timed out '+fn+' '+$('#labStatus').textContent)};
 const ask=async text=>{$('#labInput').value=text;$('#labSend').click();await wait(()=>!$('#labSend').disabled)};
-assert.equal($$('article').length,32);
+assert.equal($$('article').length,35);
 $('article .art').click();await wait(()=>$('dialog').open);const view=$$('dialog button').find(b=>b.textContent==='查看 GitHub');assert.ok(view);view.click();await wait(()=>$('.xr-copy'));assert.ok(w.xgitReader.isOpen());w.xgitBack();assert.equal(w.xgitReader.isOpen(),false);assert.equal($('dialog').open,true);$('dialog').close();
 $('article [data-act=labAsk]').click();await ask('介绍');assert.equal(calls.length,0);assert.match($('#labStatus').textContent,/配置 API/);
 $('#labSetup').click();$('#url').value='https://mock.example/v1/chat/completions';$('#model').value='demo';$('#key').value='mock-placeholder';$('#keepKey').checked=true;

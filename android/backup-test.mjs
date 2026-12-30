@@ -45,6 +45,7 @@ await fixture(async ({p,click,nav})=>{
   const [x,g]=await p.evaluate(()=>[JSON.parse(localStorage.xgit),JSON.parse(localStorage['xgit.favorites.v1'])]);
   assert.deepEqual(x.save,['test/core','org/Extra']);assert.equal(x.prompt,'not-for-export');assert.equal(x.syncBox,null);
   assert.equal(g.items['test/core'].note,'私人注记');assert.equal(g.items['test/core'].groups.length,2);
+  assert.deepEqual(g.items['test/core'].groups.map(id=>g.groups.find(row=>row.id===id).name),['阅读','工作']);
   assert.deepEqual(x.pins,['audio']);assert.equal(g.groups.length,2);
   console.log('PASS: opt-in notes, export isolation, invalid input, cache, rollback, concurrency, conflict resolution and restart');
 });

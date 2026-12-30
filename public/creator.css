@@ -1,0 +1,55 @@
+/* Keep the selected count and next step in reach, independent of article length. */
+#xgit-creator {height:min(90vh,830px);height:min(90dvh,830px);overflow:hidden;line-height:1.55;}
+#xgit-creator .xg-head {flex-wrap:nowrap;padding:10px 14px;}
+#xgit-creator .xg-head strong {font-size:17px;flex:1;outline:none;}
+#xgit-creator .xg-body {padding:14px;flex:1;}
+#xgit-creator :is(.xcr-line,.xcr-subject,.xcr-pair,.xcr-source) {display:flex;align-items:center;gap:7px;flex-wrap:wrap;}
+#xgit-creator :is(.xcr-subject,.xcr-pair,.xcr-source) {flex-wrap:nowrap;}
+#xgit-creator :is(.xcr-kind,.xcr-pair button) {flex:none;}
+#xgit-creator .xcr-id {flex:1;min-width:0;font-weight:700;color:var(--xg-ink);overflow-wrap:anywhere;}
+#xgit-creator .xcr-topic {border-radius:15px;background:var(--xg-soft);padding:13px;}
+#xgit-creator .xcr-kind {display:inline-block;font-weight:650;color:var(--xg-accent);font-size:13px;}
+#xgit-creator .xcr-search {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px;margin-block:10px 6px;}
+#xgit-creator .xcr-topic :is(input[type=text],button:not(.primary)) {background:var(--xg-bg);}
+#xgit-creator .xcr-topic input[type=text] {padding-inline:7px;font-size:14px;}
+#xgit-creator .xcr-line {margin-block:8px;}
+#xgit-creator button {overflow-wrap:anywhere;min-height:42px;padding:6px 11px;}
+#xgit-creator .xcr-chip {font-size:13px;min-height:36px;border-radius:10px;text-align:start;}
+#xgit-creator .xcr-manual {border-bottom:1px solid var(--xg-line);margin:5px 0 12px;padding:5px 0;}
+#xgit-creator summary {font-size:14px;min-height:36px;line-height:1.6;color:var(--xg-accent);}
+#xgit-creator h3 {font-size:17px;margin:9px 0 5px;}
+#xgit-creator small {display:block;margin:6px 0;}
+#xgit-creator .xcr-peer {margin-top:10px;padding:10px 12px 12px;border:1px solid var(--xg-line);border-radius:16px;}
+#xgit-creator .xcr-peer:has([aria-pressed=true]) {border-color:var(--xg-accent);}
+#xgit-creator .xcr-reason {color:var(--xg-accent);font-size:13px;margin-top:5px;}
+#xgit-creator .xcr-desc {font-size:14px;line-height:1.5;color:var(--xg-muted);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;margin-top:5px;}
+#xgit-creator .xcr-foot {flex:none;max-height:35%;overflow:auto;padding:9px 14px;border-top:1px solid var(--xg-line);}
+#xgit-creator .xcr-foot .xcr-line {margin:0;justify-content:space-between;}
+#xgit-creator .xcr-foot button {flex:1;padding-inline:6px;}
+#xgit-creator .xcr-message:not(:empty) {margin:0 0 8px;font-size:13px;}
+#xgit-creator .xcr-tabs {display:grid;grid-template-columns:repeat(3,1fr);margin:0 0 13px;}
+#xgit-creator .xcr-tabs button {padding-inline:4px;}
+#xgit-creator .xcr-sources {margin:14px 0;border:1px solid var(--xg-line);border-radius:16px;}
+#xgit-creator .xcr-sources>div {padding:10px 12px;}
+#xgit-creator .xcr-sources>div+div {border-top:1px solid var(--xg-line);}
+#xgit-creator .xcr-sources small {margin:3px 0 0;}
+#xgit-creator .xcr-sources pre {max-height:240px;overflow:auto;font-size:13px;padding:10px;}
+#xgit-creator :is(.xcr-empty,.xcr-hint) {font-size:14px;background:var(--xg-soft);padding:12px;margin:12px 0;border-radius:12px;}
+#xgit-creator .xcr-preview {font-size:max(15px,1rem);line-height:1.75;}
+#xgit-creator .xcr-preview h1 {font-size:21px;line-height:1.4;margin-block:14px 10px;}
+#xgit-creator .xcr-preview h2 {font-size:18px;margin:22px 0 7px;}
+#xgit-creator .xcr-preview :is(ol,ul) {padding-inline-start:1.45em;}
+#xgit-creator .xcr-preview table {display:block;max-width:100%;overflow:auto;border-collapse:collapse;font-size:14px;}
+#xgit-creator .xcr-preview :is(th,td) {text-align:start;vertical-align:top;border:1px solid var(--xg-line);min-width:110px;padding:8px;}
+#xgit-creator .xcr-preview :is(th,blockquote) {background:var(--xg-soft);}
+#xgit-creator .xcr-preview blockquote {margin:8px 0;border-inline-start:3px solid var(--xg-accent);padding:9px;}
+#xgit-creator .xcr-preview blockquote p {margin:0;}
+#xgit-creator .xcr-raw {margin:18px 0 8px;}
+.detail button.xcr-entry,#labCreator {background:var(--xg-soft);color:var(--xg-accent);font-weight:650;min-height:40px;margin-block:5px;}
+#labCreator[hidden] {display:none;}
+@media(max-width:370px){
+  #xgit-creator :is(.xg-body,.xcr-topic,.xg-head,.xcr-foot) {padding:10px;}
+  #xgit-creator .xg-head button {padding:6px;}
+  #xgit-creator .xcr-foot button {font-size:13px;flex:auto;}
+  #xgit-creator .xcr-foot .xcr-line {gap:5px;}
+}

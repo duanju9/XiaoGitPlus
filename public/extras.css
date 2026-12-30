@@ -22,6 +22,11 @@
 .xg-entries small,#xgit-reader .xg-entries small{display:block;font-size:11px;color:#606f82;line-height:1.5;margin:2px 0 0}
 #explanation{white-space:normal;overflow-wrap:anywhere;margin:12px 0}
 #research [hidden]{display:none!important}
+.lab-limit{font-size:13px;margin-bottom:6px;gap:6px}
+.lab-limit label{white-space:nowrap}
+#labLimit{width:auto;margin:0;padding:6px;flex:none}
+.lab-limit small,.lab-usage{font-size:12px;color:var(--xg-muted,#5f6271)}
+.lab-usage{display:block;margin:6px 0;white-space:normal}
 #labStream{font-size:13px;padding:9px 12px}
 #labStream[aria-pressed=true]{color:#224b93;background:#edf3ff}
 #labStop{background:#22293b;color:white}

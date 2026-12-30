@@ -28,7 +28,7 @@ async function test(personal){
     const mobile=asset('mobile.js').split('import("./app.js")')[0].replace(/^import .*;$/m,'');
     const api=await w.eval(`(async()=>{${asset('github.js').replace('export async function','async function')}\n${mobile}\nreturn (async()=>{${asset('app.js')}\nreturn {state,record,profile,rank,rankingHint,more,seed,db,analyze,get busy(){return busy}};})();})()`);
     await new Promise(resolve=>setImmediate(resolve));
-    assert.equal(api.seed.length,32);assert.equal(api.state.interval,20);assert.equal(api.state.autoAI,false);
+    assert.equal(api.seed.length,35);assert.equal(api.state.interval,20);assert.equal(api.state.autoAI,false);
     assert.deepEqual([...api.state.weights],[80,40,35]);assert.equal(api.busy,false);
     assert.equal(queries[0],(personal?'topic:audio':'stars:>2000')+' archived:false');
     assert.equal(calls.length,0);
@@ -87,7 +87,7 @@ async function test(personal){
     assert.equal(api.rankingHint(live),'');
     assert.equal(api.profile().length,0);
     console.log('PASS: removing an interest invalidates the cached topic across later pages');
-    console.log('PASS: 32 curated cards, generic vs saved audio topic, alternating public search, local ranking, hiding, AI only at 20 interactions, no raw repo in summary');
+    console.log('PASS: 35 curated cards, generic vs saved audio topic, alternating public search, local ranking, hiding, AI only at 20 interactions, no raw repo in summary');
   }finally{w.close();}
 }
 await test(false);await test(true);

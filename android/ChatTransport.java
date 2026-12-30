@@ -11,7 +11,9 @@ final class ChatTransport {
     static int post(HttpURLConnection conn, String body, boolean streaming, Consumer<byte[]> consume) throws IOException {
         conn.setInstanceFollowRedirects(false);
         conn.setUseCaches(false);
-        conn.setConnectTimeout(10000); conn.setReadTimeout(65000);
+        // SSE has its own per-chunk watchdog. A non-streaming provider can be
+        // silent for several minutes while it assembles a long answer.
+        conn.setConnectTimeout(10000); conn.setReadTimeout(streaming ? 65000 : 300000);
         conn.setRequestMethod("POST"); conn.setDoOutput(true);
         conn.setRequestProperty("Content-Type", "application/json");
         if (streaming) {

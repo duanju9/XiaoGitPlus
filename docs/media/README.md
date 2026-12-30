@@ -1,6 +1,18 @@
-# 小Git书增强版 2.3.0 · 功能图与分享文案
+# 小Git书增强版 2.3.4 · 功能图与分享文案
 
-[下载完整图包与文案](https://github.com/duanju9/XiaoGitPlus/releases/download/v2.3.0/XiaoGitPlus-2.3.0-Media.zip) · [分享文案](copy.txt) · [回到项目](../../README.md)
+[下载 2.3.4 图包与文案](https://github.com/duanju9/XiaoGitPlus/releases/download/v2.3.4/XiaoGitPlus-2.3.4-Media.zip) · [分享文案](copy.txt) · [创作教程](../../creator/创作入口与取舍.md) · [回到项目](../../README.md)
+
+![从 GitHub 选题到有出处的初稿](v2.3.4/cover.jpg)
+
+| 01 · 按用途找同类 | 02 · 带出处的横评 | 03 · 只记得部分账号 |
+| :---: | :---: | :---: |
+| [![把 ScanMD 加入对照](v2.3.4/01.jpg)](v2.3.4/01.jpg) | [![查看来源目录和取材缺项，导出 Markdown](v2.3.4/02.jpg)](v2.3.4/02.jpg) | [![查找相近的个人及组织账号](v2.3.4/03.jpg)](v2.3.4/03.jpg) |
+
+新版横幅 1680 × 800，竖图 1080 × 1440。使用 Android 2.3.4 内置页面在手机尺寸浏览器中操作、截屏后排版。画面中的账号、文档、项目与 Star 数均为演示数据；没有运行示例项目或请求模型。请勿作为真实项目测评引用。
+
+## 2.3.0 · 收藏、方案与阅读
+
+[下载旧版九图与文案](https://github.com/duanju9/XiaoGitPlus/releases/download/v2.3.0/XiaoGitPlus-2.3.0-Media.zip)
 
 ![把 GitHub 收藏变成一份方案](v2.3.0/cover.jpg)
 

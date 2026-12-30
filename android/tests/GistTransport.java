@@ -55,6 +55,9 @@ public class GistTransport {
         session=new GitHubSession(fake,()->null);
         for(String name:new String[]{"bearer","login"}){java.lang.reflect.Field f=GitHubSession.class.getDeclaredField(name);f.setAccessible(true);f.set(session,name.equals("bearer")?"fake-test":"alice");}
         call("syncList",403,"");scopes+=", gist";
+        java.lang.reflect.Field bound=GitHubSession.class.getDeclaredField("accountId");bound.setAccessible(true);
+        bound.setLong(session,43);call("syncList",409,"");call("syncWrite",409,"");assert writes==0;
+        bound.setLong(session,42);
         call("syncWrite",409,"");assert call("syncList",200,"").getJSONArray("items").length()==0;
         call("syncWrite",200,"");call("syncWrite",409,"");assert writes==1;
         assert call("syncList",200,"").getJSONArray("items").length()==1;

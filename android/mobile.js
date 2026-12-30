@@ -10,6 +10,7 @@ window.xgitReply = (id, status, encoded) => {
   if (!pending) return;
   requests.delete(id);
   clearTimeout(pending.timer);
+  pending.detach();
   if (status !== 200) {
     if (pending.action === 'trending') return pending.reject(Error(status===408 ? 'GitHub 热榜请求超时，请稍后刷新' : 'GitHub 热榜暂时不可用，请稍后刷新'));
     const errors = {401:"密钥无效或已过期", 402:"模型余额不足", 403:"无权使用该模型", 404:"请检查 API 地址和模型名称", 429:"请求过多或额度不足"};
@@ -18,13 +19,27 @@ window.xgitReply = (id, status, encoded) => {
   const bytes = Uint8Array.from(atob(encoded), c=>c.charCodeAt(0));
   pending.resolve(new Response(bytes, {status}));
 };
-function call(action, base, body) {
+function call(action, base, body, signal) {
   return new Promise((resolve,reject) => {
+    if(signal?.aborted)return reject(signal.reason || Error('已停止生成'));
     const id = ++sequence;
-    const timer = setTimeout(() => { requests.delete(id); reject(Error("请求超时，请重试")); }, action === "directory" || action === 'trending' ? 11500 : 80000);
-    requests.set(id, { resolve, reject, timer, action });
-    if (action === "github") bridge.github(id, base, body);
-    else bridge.request(id, action, base, body);
+    const wait=action==='chat' && JSON.parse(body).max_tokens>600 ? 310000 :
+      action === 'directory' || action === 'trending' ? 11500 : 80000;
+    const abort=()=>stop(signal.reason || Error('已停止生成'));
+    const detach=()=>signal?.removeEventListener('abort',abort);
+    function stop(error){
+      if(!requests.delete(id))return;
+      clearTimeout(timer);detach();
+      if(action==='chat')try{bridge.cancelChat?.(id);}catch{}
+      reject(error);
+    }
+    const timer=setTimeout(()=>stop(Error('请求超时，请重试')),wait);
+    requests.set(id, { resolve, reject, timer, action, detach });
+    signal?.addEventListener('abort',abort,{once:true});
+    try {
+      if (action === "github") bridge.github(id, base, body);
+      else bridge.request(id, action, base, body);
+    }catch(error){stop(error);}
   });
 }
 const readTrendNative = period => call('trending',period,'').then(r=>r.text());
@@ -36,7 +51,7 @@ window.xgitMobile = Object.freeze({
     const error = bridge.configure(base, key, save);
     if (error) throw Error(error);
   },
-  chat: (base, body) => call("chat", base, body),
+  chat: (base, body, signal) => call("chat", base, body, signal),
   stream: bridge.cancelChat && window.xgitStream?.start,
   directory: (repo,path,ref) => call('directory',repo,JSON.stringify({path,ref})).then(r=>r.json()),
   trending: (period='daily') => github('/trending',new URLSearchParams({since:period}),readTrendNative),

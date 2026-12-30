@@ -25,7 +25,7 @@ public class PublicTransport {
         String path,accept="application/vnd.github+json";
         int status;
         byte[] bytes;
-        boolean changeSession;
+        boolean changeSession,revokeRetention;
         Map<String,String> headers=new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         Reply header(String k,String v) { headers.put(k,v); return this; }
         Reply raw() { accept="application/vnd.github.raw+json"; return this; }
@@ -60,6 +60,7 @@ public class PublicTransport {
         public InputStream getInputStream() {
             check(reply.status==200,"Read an error or redirect body");
             if (reply.changeSession) session.handle("cancel","{}");
+            if (reply.revokeRetention) session.handle("retain","{\"as\":\"alice\",\"remember\":false}");
             return new ByteArrayInputStream(reply.bytes);
         }
     }
@@ -86,21 +87,29 @@ public class PublicTransport {
     static Reply profile(int status,String value) {
         Reply r=expect("/user",status,value);r.accept="application/json";return r;
     }
-    static JSONObject verify(String as,int status) throws Exception {
-        String raw=session.handle("recheck",new JSONObject().put("as",as).toString());
+    static JSONObject account(String action,JSONObject args,int status) throws Exception {
+        String raw=session.handle(action,args.toString());
         JSONObject r=new JSONObject(raw);
-        check(r.getInt("status")==status,"Unexpected recheck result, expected "+status+" got "+r.getInt("status"));
-        check(!raw.contains(secret) && !raw.contains("HIDDEN") && expected.isEmpty() && opened==closed,"Private or incomplete recheck");
+        check(r.getInt("status")==status,action+": expected "+status+" got "+r.getInt("status"));
+        check(!raw.contains(secret) && !raw.contains("HIDDEN") && expected.isEmpty() && opened==closed,"Private or incomplete "+action);
         if(status==200)check(r.getJSONObject("data").length()==2 && r.getJSONObject("data").getString("login").equals(user),"Minimal identity");
         else check(Boolean.FALSE.equals(r.opt("data")) || status==0 && !r.has("data"),"Error payload");
         return r.optJSONObject("data");
     }
+    static JSONObject verify(String as,int status) throws Exception {
+        return account("recheck",new JSONObject().put("as",as),status);
+    }
+    static void retain(boolean remember,int status) throws Exception {
+        JSONObject result=account("retain",new JSONObject().put("as",user).put("remember",remember),status);
+        if(status==200)check(result.getBoolean("saved")==remember,"Retention flag");
+    }
     static void recovery(ClassLoader loader) throws Exception {
         // A genuine in-memory encrypted record with a temporary test-only key.
         final Map<String,String> data=new HashMap<>();
+        final boolean[] writable={true};
         SharedPreferences.Editor edit=(SharedPreferences.Editor)java.lang.reflect.Proxy.newProxyInstance(loader,
             new Class[]{SharedPreferences.Editor.class},(p,m,a)->{
-                if(m.getName().equals("commit"))return true;
+                if(m.getName().equals("commit"))return writable[0];
                 if(m.getName().equals("clear"))data.clear();
                 if(m.getName().equals("putString"))data.put((String)a[0],(String)a[1]);
                 return p;
@@ -114,19 +123,51 @@ public class PublicTransport {
         javax.crypto.SecretKey key=javax.crypto.KeyGenerator.getInstance("AES").generateKey();
         user="alice";secret="in-memory-credential-only";
         final String self="{\"id\":42,\"login\":\"alice\",\"email\":\"HIDDEN\"}";
+        final JSONObject authorize=new JSONObject().put("token",secret).put("remember",true);
         session=new GitHubSession(prefs,()->key);profile(200,self);
-        check(new JSONObject(session.handle("token",new JSONObject().put("token",secret).put("remember",true).toString()))
-            .getJSONObject("data").getBoolean("saved"),"Remembered");
+        check(account("token",authorize,200).getBoolean("saved"),"Remembered");
         Map<String,String> original=new HashMap<>(data);
         boolean[] locked={true};
         session=new GitHubSession(prefs,()->{if(locked[0])throw new IOException();return key;});
-        verify("",423);get(ROOT,401);locked[0]=false;
+        verify("",423);get(ROOT,401);
+        account("retain",new JSONObject().put("as","").put("remember",false),409);
+        profile(200,self);account("token",authorize,423);
+        locked[0]=false;
+        profile(200,"{\"id\":43,\"login\":\"alice\"}");account("token",authorize,409);
         profile(401,"HIDDEN");verify("",401);get(ROOT,401);
         profile(200,"{\"id\":43,\"login\":\"alice\"}");verify("",409);get(ROOT,401);
         profile(200,self);check(verify("",200).getBoolean("saved"),"Recovered saved account");
         expect(ROOT,200,OPEN);get(ROOT,200);
         check(original.equals(data),"Never overwrite stored login during recheck");
+
+        // Downgrading to memory only needs neither a working key nor a request.
+        locked[0]=true;writable[0]=false;retain(false,507);writable[0]=true;
+        check(original.equals(data),"Failed removal must not claim success");
+        retain(false,200);check(data.isEmpty(),"Removed ciphertext");
+        expect(ROOT,200,OPEN);get(ROOT,200);
+        GitHubSession cold=new GitHubSession(prefs,()->key);
+        check(new JSONObject(cold.handle("current","{}")).getJSONObject("data").getString("login").isEmpty(),"Cold guest after opt-out");
+        account("retain",new JSONObject().put("as","bob").put("remember",true),409);
+        account("retain",new JSONObject().put("as",user).put("remember","true"),400);
+        account("retain",new JSONObject().put("as",user).put("remember",true).put("token",secret),400);
+        profile(200,self);retain(true,423);locked[0]=false;
+        for(int code:new int[]{0,401,403,429,503}){profile(code,"HIDDEN");retain(true,code);}
+        profile(200,"{\"id\":42,\"login\":\"bob\"}");retain(true,409);
+        profile(200,"{\"id\":43,\"login\":\"alice\"}");retain(true,409);
+        profile(200,self).changeSession=true;retain(true,409);
+        profile(200,self).revokeRetention=true;retain(true,409);
+        writable[0]=false;profile(200,self);retain(true,507);writable[0]=true;
+        check(data.isEmpty() && !account("current",new JSONObject(),200).getBoolean("saved"),"Failed opt-in stays in memory");
+
+        profile(200,self);retain(true,200);
+        check(data.size()==2 && data.containsKey("iv") && data.containsKey("data") && !data.toString().contains(secret)
+            && !data.get("iv").equals(original.get("iv")),"Only fresh IV and ciphertext");
         session=new GitHubSession(prefs,()->key);profile(200,self);verify("alice",200);
+        expect(ROOT,401,"HIDDEN");get(ROOT,401);retain(false,200);get(ROOT,401);
+        profile(200,self);verify("alice",200);expect(ROOT,200,OPEN);get(ROOT,200);
+        profile(200,self);retain(true,200);session.handle("logout","{}");
+        check(data.isEmpty(),"Explicit logout still forgets the login");
+        System.out.println("PASS: encrypted opt-in, cold restore, locked key, failed commits, stale saves, identity binding and offline opt-out");
     }
     static void denied() throws Exception {
         get(ROOT,401); login("alice");
@@ -198,6 +239,13 @@ public class PublicTransport {
     }
     static void filters() throws Exception {
         String mixed="["+OPEN+","+HIDDEN+","+INTERNAL+",{\"full_name\":\"a/b\"}]";
+        String authors="/search/users?per_page=10&q=Octo-cat%20in%3Alogin";
+        expect(authors,200,"{\"items\":[{\"login\":\"octo-cat\",\"type\":\"Organization\",\"email\":\"HIDDEN\"},{\"login\":\"bad/name\",\"type\":\"User\"},{\"login\":\"HIDDEN\",\"type\":\"Bot\"}]}");
+        JSONArray people=get(authors,200).getJSONObject("data").getJSONArray("items");
+        check(people.length()==1 && people.getJSONObject(0).length()==2 && people.getJSONObject(0).getString("login").equals("octo-cat"),"Author projection");
+        get(authors+"&q=evil",403); get(authors.replace("Octo-cat","a--b"),403); call(params(authors,true),403);
+        JSONArray onlyPublic=GitHubPublic.starPage(new JSONArray(mixed));
+        check(onlyPublic.length()==1 && !onlyPublic.toString().contains("HIDDEN"),"Star list must not leak private fields");
         for (String page:new String[]{"1","2&sort=stars","40&sort=updated"}) {
             String search=SEARCH+page+"&q=%E4%B8%AD%E6%96%87%20C%2B%2B"+SUFFIX;
             expect(search,200,"{\"items\":"+mixed+"}");

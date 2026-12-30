@@ -151,7 +151,8 @@ export async function github(p, s, readTrend=fetchTrendPage, signal) {
       {signal,fresh:s.get('fresh')==='1'},
     );
     return (
-      j.items.slice(0,24).filter(x=>x && !x.private && (!x.visibility || x.visibility==='public') && typeof x.full_name==='string').map((x) => ({
+      j.items.slice(0,24).filter(x=>x && !x.private && (!x.visibility || x.visibility==='public') && typeof x.full_name==='string' &&
+        (x.owner===undefined || typeof x.owner?.login==='string' && x.owner.login.toLowerCase()===x.full_name.split('/')[0].toLowerCase())).map((x) => ({
         id: x.full_name,
         fetchedAt: j.fetchedAt,
         repoId: Number.isSafeInteger(x.id) && x.id>0 ? x.id : undefined,

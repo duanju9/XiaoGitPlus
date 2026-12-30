@@ -20,6 +20,7 @@ const init=()=>{
     }
     if(action==='cancel')return ok({login:'reader-demo',saved:true});
     if(action==='logout')return ok({login:''});
+    if(action==='api' && v.as==='reader-demo' && v.method==='GET' && v.path==='/user/starred?per_page=20&page=1')return ok([]);
     if(action==='api' && v.as==='reader-demo' && v.method==='GET' && v.path.startsWith('/user/starred/'))return {status:404};
     if(action!=='publicGet'||v.as!=='reader-demo'||typeof v.raw!=='boolean'||Object.keys(v).sort().join()!= 'as,path,raw'){
       missed.push([action,v.path]);return {status:403};
@@ -144,7 +145,8 @@ await fixture(async({p,calls})=>{
     if(action==='recheck' && as==='')out=unlocked?ok({login:'reader-demo',saved:true}):{status:423};
     else if(action==='publicGet' && as==='reader-demo'){
       reads.push(path);out=ok({type:'file',path:'README.md',encoding:'base64',content:btoa('# Recovered article\n\nPublic test document.')});
-    }else if(action==='api' && method==='GET' && path==='/user/starred/test/core')out={status:404};
+    }else if(action==='api' && as==='reader-demo' && method==='GET' && path==='/user/starred?per_page=20&page=1')out=ok([]);
+    else if(action==='api' && method==='GET' && path==='/user/starred/test/core')out={status:404};
     else if(action!=='current')throw Error('Unexpected '+action);
     queueMicrotask(()=>xgitReply(i,200,btoa(JSON.stringify(out))));
   };

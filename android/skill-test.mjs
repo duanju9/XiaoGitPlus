@@ -28,6 +28,11 @@ assert.deepEqual(search('Skill 索引'),['travisvn/awesome-claude-skills']);
 assert.deepEqual(search('给agent用的'),['anthropics/skills','github/github-mcp-server','openai/skills','vercel-labs/agent-browser','vercel-labs/agent-skills']);
 assert.deepEqual(search('开发 Agent 的框架'),['openai/openai-agents-python']);
 assert.deepEqual(search('Agent 本体'),['openai/codex']);
+for(const id of ['stablyai/orca','imhuso/mira','flyhero/antumi']){
+  const {tags}=describe(get(id));
+  assert.ok(tags.agent.includes('运行与管理'),id+' must be an agent workbench');
+  assert.ok(!tags.agent.includes('Agent 本体'),id+' is not a single agent');
+}
 assert.deepEqual(search('MCP server'),['github/github-mcp-server']);
 assert.equal(get('openai/skills').starsUnknown,true);
 

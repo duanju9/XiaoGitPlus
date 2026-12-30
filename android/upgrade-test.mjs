@@ -7,7 +7,7 @@ import {fixture,build} from './suite-fixture.mjs';
 const throughV2=['1.1.14','1.1.15','1.1.16','1.1.17','1.1.18','1.1.19','1.1.20','1.2.0','1.3.0','2.0.0'];
 const roots=[...(process.env.XG_UPGRADE_STAGES||'').split(':'),build];
 // XG_UPGRADE_STAGES contains each verified, immutable predecessor in order.
-const names=[...throughV2,'2.0.1','2.1.0','2.1.1','2.2.0','2.2.1','2.3.0'];
+const names=[...throughV2,'2.0.1','2.1.0','2.1.1','2.2.0','2.2.1','2.3.0','2.3.1','2.3.2','2.3.3','2.3.4'];
 assert.equal(roots.length,names.length);
 for(const dir of roots){
   assert.match(dir,/^\.android-build\/build\.[A-Za-z0-9]{8}$/);
@@ -83,8 +83,26 @@ for(const order of orders)await fixture(async({p,click,nav,upgrade,calls})=>{
       case '2.1.1':
       case '2.2.0':
       case '2.2.1':
-      case '2.3.0':{
+      case '2.3.0':
+      case '2.3.1':
+      case '2.3.2':
+      case '2.3.3':
+      case '2.3.4':{
         await nav('收藏');assert.equal(await p.innerText('.fav-note'),marker);
+        if(names[i]==='2.3.4'){
+          assert.ok(await p.evaluate(()=>!!(xgitCreator.create && xgitColumn.brief && xgitRelations.peers)));
+          await click('article h3');await click('.detail [data-act=creator]');await click('[data-xcr=next]');
+          await click('[data-xcr=draft]');await p.waitForSelector('#creatorDraft');await click('[data-xcr=close]');
+          await click('[data-act="关闭"]');assert.equal(await p.innerText('.fav-note'),marker);
+        }
+        if(i>=names.indexOf('2.3.3')){
+          assert.equal(await p.getAttribute('article > button.tag','data-star'),'unknown');
+          assert.equal(await p.evaluate(()=>xgitFinder.parse('@test').text),'user:test');
+        }
+        if(i>=names.indexOf('2.3.2')){
+          assert.equal(await p.innerText('article > .tag'),'3,000');
+          assert.equal(await p.inputValue('#labLimit'),'8000');
+        }
         if(i>=names.indexOf('2.1.0')) {
           assert.equal(await p.locator('[data-act=versionLibrary]').count(),1);
           assert.ok(await p.locator('[data-xgc=saved]').isVisible());
@@ -94,7 +112,7 @@ for(const order of orders)await fixture(async({p,click,nav,upgrade,calls})=>{
           assert.ok(await p.evaluate(()=>!!(window.xgitResume?.attach && window.xgitCovers?.create)));
           assert.equal(await get('resume'),null,'upgrade must not grant reading consent');
         }
-        if(names[i]==='2.3.0') {
+        if(i>=names.indexOf('2.3.0')) {
           await click('[data-fav=studio]');await click('[data-xs=analyze]');
           assert.equal(await p.locator('#xgit-studio [data-xs=repo]').count(),1);
           assert.doesNotMatch(await p.innerText('#xgit-studio'),/只在升级测试里使用的旧备注/);

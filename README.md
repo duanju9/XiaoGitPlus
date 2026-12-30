@@ -1,26 +1,36 @@
 # XiaoGitPlus · 小Git书增强版
 
-**一个用中文逛 GitHub、读文档、整理开源项目的阅读器。** 喜欢的项目可以收进多个收藏夹。想把它们用在一起时，选一组项目，写下需求，就能比较各自适合做什么，整理成可编辑的方案和 Agent 任务书。
+**一个用中文逛 GitHub、读双语文档、整理开源项目的阅读器。** 找到一个好工具，可以接着找同类、核对技术路线，把读到的内容整理成带出处的初稿。想把收藏的工具用在一起，也能按需求分工，导出 Agent 任务书。
 
-[下载 2.3.0](https://github.com/duanju9/XiaoGitPlus/releases/tag/v2.3.0) · [安装指南](INSTALL.md) · [九张功能图](docs/media/README.md) · [隐私说明](NOTICE.md) · [反馈问题](https://github.com/duanju9/XiaoGitPlus/issues)
+[下载 2.3.4](https://github.com/duanju9/XiaoGitPlus/releases/tag/v2.3.4) · [安装指南](INSTALL.md) · [功能图](docs/media/README.md) · [创作教程](creator/创作入口与取舍.md) · [隐私说明](NOTICE.md) · [反馈问题](https://github.com/duanju9/XiaoGitPlus/issues)
 
-![小Git书增强版 2.3.0：左为双列项目发现页，右为按能力查看候选项目的整组对比总览](docs/media/v2.3.0/cover.jpg)
+![小Git书增强版 2.3.4：从 GitHub 仓库找同类，整理带出处的素材](docs/media/v2.3.4/cover.jpg)
 
-浏览公开项目不需要登录。整理收藏、用已有资料生成方案和任务书不需要模型密钥。**AI 问答和复核是可选功能**，需要自配接口，可能产生费用。
+浏览公开项目不需要登录。用已有资料整理初稿、生成方案和任务书不需要模型密钥。**AI 问答、写稿和复核是可选功能**，需要自配接口，发送后可能产生费用。
 
-XiaoGitPlus is an independent, open-source GitHub reader for Android and Windows. Explore repositories, read bilingual documentation, compare projects and export an implementation brief. The experimental iOS build requires signing.
+XiaoGitPlus is an independent, open-source GitHub reader for Android and Windows. Read bilingual documentation, find alternatives, sync bookmark folders and turn repository research into source-linked notes or an implementation brief. The experimental iOS build requires signing.
 
 ## 下载与升级
 
 | 平台 | 安装方式 |
 | --- | --- |
-| **[Android 8.0+ · APK](https://github.com/duanju9/XiaoGitPlus/releases/download/v2.3.0/XiaoGit-2.3.0.apk)** | 版本码 **33**，沿用原包名和签名。先备份，再直接覆盖同签名旧版。已装 2.3.0 试用版（31 / 32）请手动下载，应用内只比较版本名。不要为解决冲突而卸载。 |
-| **[Windows 10 / 11 x64 · 便携 ZIP](https://github.com/duanju9/XiaoGitPlus/releases/download/v2.3.0/XiaoGit-2.3.0-Windows-x64.zip)** | 退出旧版，完整解压到新目录，运行 `XiaoGit.exe`。无需安装 Node.js。未做 Windows 代码签名，请核对校验值，不要关闭系统防护。 |
-| **[iPhone / iPad · Xcode 工程](https://github.com/duanju9/XiaoGitPlus/releases/download/v2.3.0/XiaoGitPlus-2.3.0-Xcode.zip)** | iOS / iPadOS 16.4+ 开发测试版。按[签名指南](ios/README.md)在 Mac 上编译安装。另有[未签名 IPA](https://github.com/duanju9/XiaoGitPlus/releases/download/v2.3.0/XiaoGitPlus-2.3.0-iOS-unsigned.ipa)，**不能直接安装**，未在 Apple 真机验证。 |
+| **[Android 8.0+ · APK](https://github.com/duanju9/XiaoGitPlus/releases/download/v2.3.4/XiaoGit-2.3.4.apk)** | 版本码 **38**，沿用原包名和签名。先备份，再直接覆盖同签名旧版。已装 2.3.4 试用版（37）请手动下载，应用内只比较版本名。不要为解决冲突而卸载。 |
+| **[Windows 10 / 11 x64 · 便携 ZIP](https://github.com/duanju9/XiaoGitPlus/releases/download/v2.3.4/XiaoGit-2.3.4-Windows-x64.zip)** | 退出旧版，完整解压到新目录，运行 `XiaoGit.exe`。无需安装 Node.js。未做 Windows 代码签名，请核对校验值，不要关闭系统防护。 |
+| **[iPhone / iPad · Xcode 工程](https://github.com/duanju9/XiaoGitPlus/releases/download/v2.3.4/XiaoGitPlus-2.3.4-Xcode.zip)** | iOS / iPadOS 16.4+ 开发测试版。按[签名指南](ios/README.md)在 Mac 上编译安装。另有[未签名 IPA](https://github.com/duanju9/XiaoGitPlus/releases/download/v2.3.4/XiaoGitPlus-2.3.4-iOS-unsigned.ipa)，**不能直接安装**，未在 Apple 真机验证。 |
 
-[SHA-256 校验值](https://github.com/duanju9/XiaoGitPlus/releases/download/v2.3.0/SHA256SUMS.txt) · [功能图与分享文案 ZIP](https://github.com/duanju9/XiaoGitPlus/releases/download/v2.3.0/XiaoGitPlus-2.3.0-Media.zip) · [全部版本](https://github.com/duanju9/XiaoGitPlus/releases) · [变化记录](android/CHANGELOG-local.md)
+[SHA-256 校验值](https://github.com/duanju9/XiaoGitPlus/releases/download/v2.3.4/SHA256SUMS.txt) · [功能图与分享文案 ZIP](https://github.com/duanju9/XiaoGitPlus/releases/download/v2.3.4/XiaoGitPlus-2.3.4-Media.zip) · [全部版本](https://github.com/duanju9/XiaoGitPlus/releases) · [变化记录](android/CHANGELOG-local.md)
 
 > 本项目由 [duanju9](https://github.com/duanju9) 基于 [bigww41/xiaogit](https://github.com/bigww41/xiaogit) 独立维护，应用名称仍为「小Git书」。保留原项目提交历史和 [MIT 许可](LICENSE)，不是上游官方发行版。感谢原作者 bigww41！
+
+## 2.3.4 新增：从一个仓库到一篇有出处的初稿
+
+**例子：把 PDF 变成 Markdown，怎么检查有没有漏掉一笔钱？** 用[两页报价单](creator/repo-a-day/references/拍摄报价单.pdf)给三款工具出同一道题。第一页核对「120」是不是单价，第二页找图片里的减免原话。
+
+1. **找同类**：打开 `microsoft/markitdown` 的项目详情，点「找同类 · 写稿」。先看本机候选的推荐理由，再选 `docling-project/docling` 和 `opendatalab/MinerU`。也可以手动指定，最多 3 个对照。搜索关键词确认后才提交给 GitHub。
+2. **查依据**：选「对比与写稿 → 技术横评」，填入上面的核对问题。按需点「取 README」或「深度取材」，展开每个项目的「查看取材与缺口」。只想研究一个仓库或一份 Skill，也有对应的写法。
+3. **拿走初稿**：点「整理素材」，检查来源目录和待实测项。可复制、导出 Markdown 或存成本机笔记。「AI 写稿」只预填问题，需手动发送。引用链接可能随默认分支变化，发布前请固定版本、核实事实和授权。
+
+这是**资料整理，不是替你运行三款工具**。可参考[创作步骤](creator/创作入口与取舍.md)、[通用 Skill](creator/repo-a-day/SKILL.md)和[第一期分镜与证据索引](creator/repo-a-day/references/第一期-文档转Markdown.md)。示例不会自动安装、录制或发布。
 
 ## 从收藏到方案：做一个外语菜单阅读器
 
@@ -37,7 +47,19 @@ XiaoGitPlus is an independent, open-source GitHub reader for Android and Windows
 
 工作台给的是待核对的建议，不是兼容性、许可或安全保证。分组目标、方案和任务书只在本机明文保存，不进入基础备份、自动同步或加密迁移。请勿填写密钥，导出前先核对内容。
 
-## 2.3.0 还改了什么？
+## 从 2.3.0 升级还有哪些变化？
+
+- **同步收藏夹**：Android 与 Windows 可分别开启[收藏夹名称与项目归属同步](#把安卓手机收藏同步到电脑)。先在资料完整的原机开启；默认关闭，不会自动上传夹名。
+
+- **Android 保持登录**：首次登录可勾「在此设备保持登录」；已登录可从「设置 → GitHub 账号 → 连接或管理账号」开启，不用先退出。仅限个人设备，凭据在本机加密保存；可随时改为仅本次。GitHub 撤销或过期的授权仍需重新授权。
+- **找作者**：输入 `@octocat`、`作者:octocat`、`user:octocat` 或 GitHub 个人主页。只记得部分账号，可先搜 `octoc`，点「找相近作者」再选个人或组织。普通搜索也能匹配项目原名、作者片段和本机相近拼写，不调用模型。
+- **确认自己的 Star**：卡片和详情可点星标。黄色实心是已确认加星，深色空心是已确认未加星，灰色空心是未登录或还没核对。登录后只预读一页最近的 Star，旧项目点星标核对。核对后还要确认才会加星或取消，和本机点赞、收藏分开。
+
+- **按用途或名字查**：试搜「多智能体协作」「Mira 多智能体协作」或「Orca、Mira、Antumi」。普通搜索无需模型。相关度首批和 AI 探索最多用 3 条 GitHub 搜索合并去重；精确名字优先，注意同名项目的作者。同类工作台和编排框架不再都按单个 Agent 找。内置示例：[Antumi](https://github.com/flyhero/antumi)、[Mira](https://github.com/imhuso/mira)、[Orca](https://github.com/stablyai/orca)。这不是质量排名。
+- **不打开详情也能看 Stars**：卡片显示总数，`—` 表示未知，内置快照不是实时数据。阅读 README 或仓库里的 Markdown 时点「收藏仓库」，可原地选夹或改夹；不会给 GitHub 加星，也不是离线保存文章。
+- **项目问答和对比**：每次输出可选 3,000 / 8,000（默认）/ 16,000 Token。模型明确报告长度截断时保留正文，点「继续回答」才另发一次；长答、续答和 AI 探索翻页均可能计费。服务商上限、上下文和每日预算仍然有效。
+
+## 续读、封面与登录恢复
 
 - **公开项目封面**：进入屏幕后默认加载，详情显示来源。滚动、页面重绘或暂停播放时保留已显示的静帧。无可用配图时仍有本机插画。动图点按播放；省流或慢速网络下按需加载。收藏列表只复用当前缓存，不保证重启后还有原图。
 - **教程续读**：单独选择「开启续读」后，回来时可从项目详情或收藏中的「最近在读」继续。无需先收藏。进度只保存在本机；要离线打开，请另存文档到书架。
@@ -55,15 +77,19 @@ XiaoGitPlus is an independent, open-source GitHub reader for Android and Windows
 | 研究和对比 | 从本机收藏、Star 或热榜选 1–4 个项目。先点「检查资料」，再选自动、仅 README 或深度模式提问，也可保存研究卡、试用记录和笔记。 |
 | 追踪版本 | 在「收藏 → 更新」手动检查订阅、周报和版本说明差异。订阅不等于 GitHub Star。 |
 
-[更多使用示例](android/README.md#如何按需求找项目) · [全部九张图](docs/media/README.md) · 图片为 Android 版本的手机尺寸页面渲染，使用示例数据，并非实机截屏。
+[更多使用示例](android/README.md#如何按需求找项目) · [全部功能图](docs/media/README.md) · 图片为 Android 版本的手机尺寸页面渲染，使用示例数据，并非实机截屏。
 
 ## 把安卓手机收藏同步到电脑
+
+**两部安卓手机之间也可以这样操作。** 旧版 2.3.0 只同步收藏项目，不同步夹名。若暂不升级，可在原机「设置 → 跨设备 · 加密迁移」选择基础资料，导出加密包，到新机预览后合并。已有项目不会重复导入，哪怕预览显示「收藏 +0」，仍能补齐夹名和归属。
+
+使用 **2.3.1 或更新版**时，请先备份，再在有完整夹名的设备上先同步。两端都需要使用支持此功能的版本，并分别勾选「同步收藏夹名称与项目归属」。首次会合并旧夹、空夹及同一项目所属的多个夹。等到原机显示「同步完成 · … · 收藏夹 …」再操作另一台。若两台原来各有资料，最后在原机再点一次「立即同步」。只出现收藏数量、没有分组的新设备可以正常补齐。只有旧版云端副本、没有含分组的原机或备份时，无法猜回夹名。
 
 1. **手机先上传**：打开「设置 → 加密同步」，登录并单独授权 Gist，检查云端，首次创建至少 12 个字符的独立同步口令，等到「同步完成」。
 2. **电脑再合并**：点「手机同步」或按 `Ctrl+Shift+S`，授权同一 GitHub 账号，检查云端并输入相同口令。若已有云端数据却显示 0 份，先核对账号。不要复制整个应用数据目录。
 3. **以后使用**：可以手动点「立即同步」，也可开启自动同步。只有应用运行、已登录、已解锁时才生效。电脑重启程序后需重新登录，两端都要重新解锁。
 
-同步默认关闭，仅 Android 与 Windows 支持。收藏、点赞、关注、屏蔽、最近 200 项历史和部分偏好可合并；新问答需单独开启。**收藏夹、私注、方案、登录凭据和模型密钥不同步**。`gist` 权限涵盖账号全部 Gist，应用只读写专用 Secret Gist。知道链接的人可以下载密文，口令丢失无法找回。清空本机不会删除云端或历史版本。
+同步默认关闭，仅 Android 与 Windows 支持。收藏、点赞、关注、屏蔽、最近 200 项历史和部分偏好可合并；收藏夹（2.3.1 起）、新问答需分别开启。**私注、使用状态、分组目标、方案、登录凭据和模型密钥不同步**。`gist` 权限涵盖账号全部 Gist，应用只读写专用 Secret Gist。知道链接的人可以下载密文，口令丢失无法找回。关闭分组同步、清空本机都不会删除云端或历史版本。
 
 手动「跨设备 · 加密迁移」与 Gist 同步相互独立，可选择资料、预览再合并。离线进度单独迁移，不含正文。基础备份、Markdown 和导出的任务书是明文，请妥善保管。
 
@@ -83,7 +109,7 @@ npm ci
 npm start
 ```
 
-访问 `http://127.0.0.1:5178`。不要把服务暴露到公网。首页含 32 个精选仓库快照，后续搜索与分页访问 GitHub。可在设置中选 OpenAI 兼容接口，或仅为本地进程设置 `DEEPSEEK_API_KEY`。服务器密钥不用于自定义接口。
+访问 `http://127.0.0.1:5178`。不要把服务暴露到公网。内置 35 个精选仓库快照，后续搜索与分页访问 GitHub。可在设置中选 OpenAI 兼容接口，或仅为本地进程设置 `DEEPSEEK_API_KEY`。服务器密钥不用于自定义接口。
 
 - `npm run build` 生成[浏览器单文件版](docs/index.html)及 WorkBuddy 的内置副本。下载 HTML 后在可信环境打开；静态版受浏览器的存储与跨域策略限制，不含手机翻译模型。此仓库未启用 Pages。[上游网页](https://bigww41.github.io/xiaogit/)与[上游插件](https://github.com/bigww41/xiaogit/releases/latest)由原作者维护，功能可能不同。
 - 平台构建与测试：[Android](android/README.md) · [Windows](desktop/README.md) · [iOS](ios/README.md) · [本地部署与翻译](INSTALL.md)。打包页面和升级回归使用模拟环境，不等于在目标设备上完成安装验收。

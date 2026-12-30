@@ -183,7 +183,8 @@
     return {id,title,repoId:data.id,desc:text(data.description,512),lang:text(data.language,48),branch:data.default_branch,
       topics:Array.isArray(data.topics) ? data.topics.slice(0,20).map(t=>text(t,50)).filter(Boolean) : [],
       fork:data.fork,archived:data.archived===true,createdAt:date(data.created_at),pushedAt:date(data.pushed_at),updatedAt:date(data.updated_at),
-      stars:number(data.stargazers_count) ? data.stargazers_count : 0,imgs:[]};
+      stars:number(data.stargazers_count) ? data.stargazers_count : 0,
+      starsUnknown:!number(data.stargazers_count),imgs:[]};
   }
   function commit(data,expected) {
     valid(shaOK(data?.sha) && (!expected || slug(data.sha)===slug(expected)),'返回的提交与指定版本不匹配。');

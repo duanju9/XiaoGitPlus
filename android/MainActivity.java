@@ -79,7 +79,7 @@ public final class MainActivity extends Activity {
                 Uri uri = request.getUrl();
                 if (uri.toString().startsWith(SITE + "/")) {
                     String path = uri.getPath();
-                    if (path != null && (TRANSLATION_ASSETS.contains(path) || path.matches("/(index[.]html|(style|reader|extras|favorites|bookshelf|suite|appearance|atlas|finder|versions|horizon|compact|navigator|resume|covers|studio)[.]css|(icons|app|mobile|github|md|purify|format|research|account|reader|immersive|sync|stream|diagrams|diagram-worker|favorites|bookshelf|releases|inbox|backup|discovery|reports|trials|briefing|appearance|knowledge|transfer|atlas|probe|relations|lens|enrich|atlasview|assistant|finder|versiondata|versions|horizon|compact|resume|covers|blueprint|studio)[.]js|data[.]json)"))) {
+                    if (path != null && (TRANSLATION_ASSETS.contains(path) || path.matches("/(index[.]html|(style|reader|extras|favorites|bookshelf|suite|appearance|atlas|finder|versions|horizon|compact|navigator|resume|covers|studio|creator)[.]css|(icons|app|mobile|github|md|purify|format|research|account|reader|immersive|sync|stream|diagrams|diagram-worker|favorites|foldersync|bookshelf|releases|inbox|backup|discovery|reports|trials|briefing|appearance|knowledge|transfer|atlas|probe|relations|lens|enrich|atlasview|assistant|finder|versiondata|versions|horizon|compact|resume|covers|blueprint|studio|column|creator)[.]js|data[.]json)"))) {
                         String mime = path.endsWith(".html") ? "text/html" : path.endsWith(".css") ? "text/css" :
                             path.endsWith(".json") ? "application/json" : "text/javascript";
                         if (path.endsWith(".wasm")) mime="application/wasm";

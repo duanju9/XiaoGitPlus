@@ -19,7 +19,12 @@ await fixture(async({p,nav,click})=>{
     const profile={save:['test/demo'],pins:['ai'],like:[],follow:[],prompt:'do-not-export',model:'hidden-model',syncBox:{password:'never-export'}};
     a.map.set('xgit',JSON.stringify(profile));a.map.set('xgit.knowledge.v1',JSON.stringify({v:1,notes:[note]}));
     a.map.set('xgit.trials.v1',JSON.stringify({v:1,items:[trial]}));a.map.set('xgit.reports.v1',JSON.stringify({v:1,rows:[report]}));
-    b.map.set('xgit',JSON.stringify({save:['old/book'],prompt:'local-configuration'}));
+    b.map.set('xgit',JSON.stringify({save:['old/book','test/demo'],prompt:'local-configuration'}));
+    const key=xgitFavorites.key;
+    a.map.set(key,JSON.stringify({v:1,groups:[{id:'g1',name:'收藏笔记'},{id:'g2',name:'Tools'},{id:'g3',name:'空夹'}],items:{
+      'test/demo':{groups:['g1','g2'],status:'using',note:'not-in-backup'}}}));
+    b.map.set(key,JSON.stringify({v:1,groups:[{id:'g1',name:'原有夹'},{id:'g8',name:'ＴＯＯＬＳ'}],items:{
+      'test/demo':{groups:['g1'],status:'',note:'keep-on-receiver'}}}));
     const kinds=['base','knowledge','reports','trials'];
     const raw=xgitTransfer.collect(a,kinds,false),serial=JSON.stringify(raw);
     const first=await xgitTransfer.seal(raw,phrase),second=await xgitTransfer.seal(raw,phrase);
@@ -29,18 +34,21 @@ await fixture(async({p,nav,click})=>{
       try{await xgitTransfer.unseal(s,key);}catch{failures++;}
     }
     const payload=await xgitTransfer.unseal(first,phrase),draft=xgitTransfer.prepare(b,payload);
-    const noWrite=b.map.size===1;
+    const noWrite=b.map.size===2&&xgitFavorites.decode(b.map.get(key)).groups.length===2;
     xgitBackup.commit(b.storage,draft);
     b.map.set('xgit.knowledge.v1',JSON.stringify({v:1,notes:[{...note,text:'newer-entry'}]}));
     const retry=xgitTransfer.prepare(b,payload);xgitBackup.commit(b.storage,retry);
     const invalid=structuredClone(payload);invalid.stores.knowledge=JSON.stringify({v:1,notes:[{...note,secret:'unauthorized'}]});
     let rejected=0;for(const bad of [invalid,{stores:{secret:'{}'}},{stores:{trials:'null'}}])try{xgitTransfer.prepare(b,bad);}catch{rejected++;}
-    return {distinct:first!==second,sealed:!(/test\/demo|research|experience|private-entry/.test(first)),
-      scoped:!(/do-not-export|hidden-model|never-export/.test(serial)),failures,noWrite,rejected,
+    const result=xgitFavorites.decode(b.map.get(key)),item=result.items['test/demo'];
+    return {distinct:first!==second,sealed:!(/test\/demo|research|experience|private-entry|收藏笔记/.test(first)),
+      scoped:!(/do-not-export|hidden-model|never-export|not-in-backup/.test(serial)),failures,noWrite,rejected,
+      groups:result.groups.map(g=>g.name),member:item.groups.map(id=>result.groups.find(g=>g.id===id).name),note:item.note,status:item.status,
       profile:JSON.parse(b.map.get('xgit')),notes:b.modules.knowledge.list().map(x=>x.text),
       trials:b.modules.trials.list().map(x=>x.id),reports:b.modules.reports.list().map(x=>x.id)};
   },phrase);
   assert.deepEqual(result,{distinct:true,sealed:true,scoped:true,failures:3,noWrite:true,rejected:3,
+    groups:['原有夹','ＴＯＯＬＳ','收藏笔记','空夹'],member:['原有夹','收藏笔记','ＴＯＯＬＳ'],note:'keep-on-receiver',status:'using',
     profile:{save:['old/book','test/demo'],prompt:'local-configuration',like:[],follow:[],pins:['ai']},
     notes:['newer-entry'],trials:['test/demo'],reports:['test/demo']});
   const progress=await p.evaluate(async()=>{

@@ -152,6 +152,7 @@ async function publicBoundaries(){
   await call('publicGet',{as:'alice',path:root},400);
   for(const options of [{method:'GET'},{body:null},{url:api+root},{headers:{}},{raw:1},{raw:'false'},{path:null}])await get(root,400,options);
   const invalid=[api+root,'//example.invalid','/user','/gists','/graphql','/repositories/0','/repositories/12?x=1',
+    '/search/users?q=abc','/search/users?per_page=10&q=a--b%20in%3Alogin','/search/users?per_page=10&q=abc%20in%3Aemail',
     '/repos/alice/..','/repos/%61lice/demo','/repos/alice/demo?','/repos/alice/../user','/repos/alice//readme',
     ...['/issues','/branches?per_page=31&page=1','/branches?per_page=30&page=0','/branches?per_page=30&page=1&page=2',
       '/forks?sort=stars&per_page=30&page=1','/branches/guide/rent','/branches/guide%2F..%2Frent',
@@ -175,6 +176,10 @@ async function publicBoundaries(){
 }
 async function publicRoutes(){
   const {get,pub,login,done}=fixture();await login();
+  const authors='/search/users?per_page=10&q=Oc-to%20in%3Alogin';
+  pub(authors,{items:[{login:'oc-to',type:'Organization',email:'omit'},{login:'bad/',type:'User'},{login:'bot',type:'Bot'}]});
+  assert.deepEqual((await get(authors)).data,{items:[{login:'oc-to',type:'Organization'}]});
+  await get(authors,403,{raw:true});
   const card={id:42,name:'demo',private:false,visibility:'public',full_name:'alice/demo',owner:{login:'alice'},
     topics:['tools'],default_branch:'guide/rent',fork:true,license:{spdx_id:'MIT'}};
   const open={...card,owner:profile,permissions:{admin:true},temp_clone_token:token,parent:hidden,source:{...meta,full_name:'bob/demo'}};

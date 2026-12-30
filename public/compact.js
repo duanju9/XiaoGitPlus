@@ -233,7 +233,7 @@
     // A draft is not a page change: cancelling it must not rerender the feed.
     function displaySearch() {
       body.classList.toggle('xgc-query',state.page==='搜索' || preview);
-      const hint=mobile()?'关键词或仓库链接':original;
+      const hint=mobile()?'项目、@作者或链接':original;
       if (query.placeholder!==hint) query.placeholder=hint;
     }
     function focusSearch() {
@@ -398,6 +398,7 @@
       act('save',opts.saved?.(id)?'修改收藏夹':'收藏到…','收藏');
       act('share','分享','分享'); act('read','项目与帖子','ghRead');
       act('ask','项目提问','labAsk');
+      if(window.xgitCreator)group.append(offer('creator','找同类 · 写稿',()=>opts.run('creator',id)));
       const picked=article.querySelector('[data-act=labPick]')?.getAttribute('aria-pressed')==='true';
       const pick=act('pick',picked?'取消对比':'加入对比','labPick');
       pick.dataset.repo=id; pressed(pick,picked);

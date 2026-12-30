@@ -74,6 +74,7 @@
     ['笔记', '手记', 'note', 'notes'], ['问答', '提问', '问过', '对话', 'qa'],
     ['报告', '调研', '评测', 'report'], ['离线', '本地', '本机', '脱机', 'offline', 'local'],
     ['人工智能', 'ai'], ['大语言模型', '语言模型', '大模型', 'llm', 'llms'],
+    ['多智能体协作','多智能体','多代理协作','multi-agent','multiagent','multi agent','agent orchestration','agent teams','parallel agents','team of agents','agents in parallel'],
     ['知识库', 'knowledge base'], ['文字识别', '图片转文字', 'ocr'],
     ['语音识别', '语音转文字', '语音转文本', '转录', 'asr', 'stt', 'speech to text', 'whisper'],
     ['语音合成', '文字转语音', '文本转语音', '朗读', 'tts', 'text to speech'],
@@ -88,6 +89,7 @@
   const splitWords = new RegExp([...aliases.keys()].filter(s => /^\p{Script=Han}+$/u.test(s))
     .sort((a, b) => b.length - a.length).join('|') + '|' + fillers, 'gu');
   function matcher(word) {
+    if (word==='多智能体协作' && globalThis.window?.xgitFinder?.teamwork) return window.xgitFinder.teamwork;
     if (!/^[a-z]{1,3}$/.test(word)) return text => text.includes(word);
     const shortWord = new RegExp('\\b' + word + '\\b');
     return text => shortWord.test(text);
@@ -415,7 +417,7 @@
       const title = input('标题', note?.title ?? draft?.title ?? '', 100, '给这篇笔记起个名字');
       const repo = input('关联仓库', note?.id ?? id, 140, 'owner/repo，可留空');
       const category = input('分类', note?.category ?? (filters.category === '*' ? '' : filters.category), 131, '例如：开发/前端/框架');
-      const tags = input('标签', note?.tags.join('，') ?? (draft ? '问答' : filters.tag), 320, '空格或逗号分隔，最多 12 个');
+      const tags = input('标签', note?.tags.join('，') ?? (draft?.creator ? '创作' : draft ? '问答' : filters.tag), 320, '空格或逗号分隔，最多 12 个');
       const text = input('正文', note?.text ?? draft?.text ?? '', 20000, '写下发现、步骤或下一次想尝试的内容…', true);
       // Keep the existing portable note schema: a new, independent UID and a
       // visible source line, never a shared per-project note or hidden URL.
@@ -468,7 +470,7 @@
       }
       body.append(hint(privacy));
       if (origin) body.append(hint('保存时会在正文首行标明'+origin));
-      if(draft) body.append(notice('这是可编辑的问答草稿。保存后为本机明文笔记，独立于聊天记录，删除聊天不会删除笔记。先核对并删除敏感内容。'));
+      if(draft) body.append(notice(draft.creator?'这是可编辑的创作草稿，保存后成为本机明文笔记。请先核实资料，删除敏感内容。':'这是可编辑的问答草稿。保存后为本机明文笔记，独立于聊天记录，删除聊天不会删除笔记。先核对并删除敏感内容。'));
       for (const field of fields) {
         field.oninput = cancel;
         body.append(el('label', '', field.getAttribute('aria-label'), field));

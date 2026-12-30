@@ -29,23 +29,38 @@ try{
     if(u.hostname==='api.github.com' && u.pathname==='/repos/cross/sample')return r.fulfill({headers,json:{id:333,full_name:'cross/sample',private:false,default_branch:'main',description:'离线示例'}});
     return r.fulfill({json:{items:[]},headers});
   });
+  const replicas=new Map();
+  await p.exposeFunction('syncFixture',(op,v)=>{
+    assert.equal(v.as,'fake-reader');
+    assert.doesNotMatch(JSON.stringify(v),/跨端空夹|手机归档|电脑改名|私人备注|from-phone|receiver|mock phrase/);
+    const uid='76211',ok=data=>({status:200,data});
+    if(op==='syncList')return ok({uid,items:[...replicas].map(([device,{id}])=>({id,device}))});
+    assert.equal(v.uid,uid);const old=replicas.get(v.device);
+    if(op==='syncRead'){assert.equal(old.id,v.id);return ok(old);}
+    assert.equal(op,'syncWrite');assert.equal(v.id,old?.id||'');assert.match(v.content,/^XGS1\./);
+    const item={id:v.id||String(replicas.size+1),content:v.content};replicas.set(v.device,item);return ok(item);
+  });
   await p.addInitScript(({phone,pc})=>{
     const login=()=>({status:200,data:{login:''}});
     const fake='cross-platform-unit-only';
     const repo={id:678,full_name:'cross/Official',private:false,description:'mock'};
     const signed=path=>{
       window.signedPaths.push(path);
+      if(path==='/user/starred?per_page=20&page=1')return [repo];
+      if(path==='/search/users?per_page=10&q=cro%20in%3Alogin')return {items:[{login:'cross',type:'User',email:'omit'}]};
       if(path.startsWith('/search/repositories?') && path.endsWith('archived%3Afalse%20is%3Apublic'))return {items:[repo]};
       if(path==='/repos/cross/Official')return repo;
       throw Error('Unexpected read '+path);
     };
     const github=(op,v)=>{
+      if(op.startsWith('sync'))return window.syncFixture(op,v);
       if(op==='token' && v.token===fake)return {status:200,data:{login:'fake-reader'}};
+      if(op==='api' && v.as==='fake-reader' && v.method==='GET' && v.path==='/user/starred?per_page=20&page=1')return {status:200,data:signed(v.path)};
       if(op==='publicGet' && v.as==='fake-reader' && v.raw===false)return {status:200,data:signed(v.path)};
       return login();
     };
     if(location.origin===pc)window.xgitDesktop={has:()=>false,clear:()=>{},github:async(...args)=>github(...args),public:async()=>({items:[]}),translate:async t=>t};
-    if(location.origin===phone)window.XGitBridge={has:()=>false,clear:()=>{},saved:()=>false,github:(id,op,raw)=>queueMicrotask(()=>xgitReply(id,200,btoa(JSON.stringify(github(op,JSON.parse(raw))))))};
+    if(location.origin===phone)window.XGitBridge={has:()=>false,clear:()=>{},saved:()=>false,github:(id,op,raw)=>queueMicrotask(async()=>xgitReply(id,200,btoa(JSON.stringify(await github(op,JSON.parse(raw))))))};
     window.testAccount=async()=>{
       window.signedPaths=[];
       const native=[phone,pc].includes(location.origin),old=window.fetch;
@@ -61,22 +76,47 @@ try{
         document.querySelector('#ghToken').value=fake;document.querySelector('#ghConnect').click();await change;
         const data=await window.xiaogitStandalone('/search?sort=best&q=sample');
         const meta=await (await account.githubFetch('https://api.github.com/repos/cross/Official')).json();
-        return data.length===1 && data[0].id===repo.full_name && meta.id===repo.id && signedPaths.length===2 && !JSON.stringify(localStorage).includes(fake);
+        const authors=await account.searchAuthors('cro');
+        return data.length===1 && data[0].id===repo.full_name && meta.id===repo.id && signedPaths.length===4 &&
+          xgitReader.starInfo(repo.full_name).state==='on' && authors.length===1 && authors[0].login==='cross' && !('email' in authors[0]) && !JSON.stringify(localStorage).includes(fake);
       } finally {window.fetch=old;}
     };
     if(!localStorage.xgit){
       localStorage.xgit=JSON.stringify({ack:1,personal:false,recording:false,reading:'original',save:[location.origin===phone?'demo/from-phone':'demo/receiver'],prompt:'platform-private'});
-      if(location.origin===phone)localStorage['xgit.knowledge.v1']=JSON.stringify({v:1,notes:[{uid:'8'.repeat(32),id:'demo/from-phone',title:'本机资料',text:'演示用跨端记录',tags:['私有'],at:Date.now(),archived:false,category:'验证'}]});
+      if(location.origin===phone){
+        localStorage['xgit.knowledge.v1']=JSON.stringify({v:1,notes:[{uid:'8'.repeat(32),id:'demo/from-phone',title:'本机资料',text:'演示用跨端记录',tags:['私有'],at:Date.now(),archived:false,category:'验证'}]});
+        localStorage['xgit.favorites.v1']=JSON.stringify({v:1,groups:[{id:'g1',name:'手机归档'},{id:'g2',name:'跨端空夹'}],items:{'demo/from-phone':{groups:['g1'],note:'私人备注',status:''}}});
+      }
     }
   },{phone,pc});
   let text;
   const pass='isolated transfer mock phrase',click=s=>p.locator(s).first().click();
+  async function enable(){
+    await p.evaluate(()=>document.querySelectorAll('dialog[open]').forEach(d=>d.close()));
+    await navigate(p,'设置');await click('[data-act=cloudSync]');await click('#syncCheck');
+    await p.check('#syncFolders');await p.fill('#syncPass',pass);
+    if(await p.locator('#syncRepeat').count())await p.fill('#syncRepeat',pass);
+    await click('#syncUnlock');await p.waitForSelector('#syncMessage:has-text("同步完成")');
+    assert.match(await p.innerText('#syncMessage'),/收藏夹 2/);await click('#syncClose');
+  }
   for(const [name,url,width] of target){
     await p.setViewportSize({width,height:820});await p.goto(url,{waitUntil:'domcontentloaded'});
     const small=width<=800, assistant=small?'[data-xgc=assistant]':'#assistantStart button';
     await p.waitForSelector('#feed article');
     assert.equal(await p.locator('body>aside').isVisible(),!small);
     assert.ok(await p.evaluate(()=>!!(window.xgitFinder && window.xgitVersions && window.xgitHorizon && window.xgitCompact && window.xgitEnrich && window.xgitReader.openRef)));
+    assert.equal(await p.inputValue('#labLimit'),'8000');
+    assert.ok(await p.evaluate(()=>typeof xgitReader.refreshSaved==='function' && xgitFinder.intent('多智能体协作').team));
+    assert.ok(await p.locator('#feed article > button.tag[data-star=unknown][aria-label^="GitHub Stars"]').first().isVisible());
+    assert.equal(await p.evaluate(()=>xgitFinder.parse('@cross').text),'user:cross');
+    assert.ok(await p.evaluate(()=>!!(window.xgitCreator?.create && window.xgitColumn?.brief && window.xgitRelations?.peers && window.xgitFinder?.lookup)));
+    if(small)await click('[data-xgc=search]');
+    await p.fill('#query','多智能体协作');await p.press('#query','Enter');
+    for(const id of ['imhuso/mira','flyhero/antumi','stablyai/orca']){
+      await p.waitForSelector(`#feed article[data-id="${id}"] > .tag`);
+    }
+    await click(small?'[data-xgc=back]':'[data-act=clearSearch]');
+    console.log(`PASS: ${name} smart search, visible Stars, reader save hook and answer defaults`);
     const missing=await p.evaluate(()=>[
       'xgitStudio.create','xgitBlueprint.analyze','xgitBlueprint.review','xgitBlueprint.brief','xgitResume.attach','xgitCovers.create'
     ].filter(api=>{
@@ -112,7 +152,7 @@ try{
     for(const action of ['[data-fav=studio]','[data-xs=analyze]','[data-xs=compose]','[data-xs=brief]'])await click(action);
     const handoff=await p.inputValue('#xgit-studio textarea.xs-text');
     assert.match(handoff,/https:\/\/github.com\/demo\/(?:from-phone|receiver)/);
-    assert.doesNotMatch(handoff,/platform-private|演示用跨端记录/);
+    assert.doesNotMatch(handoff,/platform-private|演示用跨端记录|手机归档|跨端空夹|私人备注/);
     for(let i=0;i<4;i++)await click('#xgit-studio [data-xs=back]');
     assert.equal(await p.evaluate(()=>localStorage.getItem('xgit.studio.v1')),null);
     console.log(`PASS: ${name} favorites → offline agent brief, no storage writes`);
@@ -134,6 +174,10 @@ try{
       await Promise.all([p.waitForEvent('domcontentloaded'),click('#xgTransfer [data-next]')]);
       await p.waitForSelector(assistant);
       assert.deepEqual(await p.evaluate(()=>JSON.parse(localStorage.xgit).save),['demo/receiver','demo/from-phone']);
+      const org=await p.evaluate(()=>JSON.parse(localStorage['xgit.favorites.v1']));
+      assert.deepEqual(org.groups.map(g=>g.name),['手机归档','跨端空夹']);
+      assert.deepEqual(org.items['demo/from-phone'].groups,[org.groups[0].id]);
+      assert.equal(org.items['demo/from-phone'].note,'');
       assert.equal(await p.getAttribute('html','data-xg-theme'),'dark');
     }
     await navigate(p,'收藏');await click('[data-act=knowledge]');
@@ -142,7 +186,29 @@ try{
     await p.screenshot({path:android+'/exchange-'+name+'.png'});
     assert.equal(await p.evaluate(()=>Promise.race([window.testAccount(),new Promise(resolve=>setTimeout(()=>resolve(false),5000))])),true,name);
     console.log(`PASS: ${name} staged signed search and exact lookup without guest retry`);
+    if(name==='Android'||name==='Windows'){
+      await p.evaluate(()=>document.querySelectorAll('dialog[open]').forEach(d=>d.close()));
+      if(name==='Windows'){
+        // Start the Gist leg with the projects already present but no folders.
+        await p.evaluate(()=>localStorage.removeItem('xgit.favorites.v1'));await p.reload();
+        await p.waitForSelector('#feed article');assert.equal(await p.evaluate(()=>window.testAccount()),true);
+      }
+      await enable();await navigate(p,'收藏');
+      assert.match(await p.innerText('.fav-groups'),/手机归档\s+1.*跨端空夹\s+0/s);
+      if(name==='Windows'){
+        await click('[data-fav=manage]');await click('.fav-group-row:has-text("手机归档") [data-rename]');
+        await p.fill('#favName','电脑改名');await click('#favoritePanel [data-submit]');await click('#favoritePanel [data-cancel]');
+        await click('.pc-sync');await click('#syncNow');await p.waitForSelector('#syncMessage:has-text("同步完成")');
+      }
+    }
     assert.deepEqual(errors,[]);
     console.log(`PASS: ${name} staged Chromium entry, assistant, settings, channel isolation, ${name==='Android'?'encrypted export':'explicit import, merge, reload'} and notes`);
   }
+  assert.equal(replicas.size,2);
+  await p.setViewportSize({width:360,height:820});await p.goto(phone+'/index.html');await p.waitForSelector('#feed article');
+  assert.equal(await p.evaluate(()=>window.testAccount()),true);await enable();
+  const received=await p.evaluate(()=>JSON.parse(localStorage['xgit.favorites.v1']));
+  assert.equal(received.groups.find(g=>g.id==='g1').name,'电脑改名');
+  assert.equal(received.items['demo/from-phone'].note,'私人备注');
+  assert.deepEqual(errors,[]);console.log('PASS: Android → Windows opt-in folder backfill → Android rename, no notes via Gist, four-platform manual transfer including empty folders');
 }finally{await browser.close();}

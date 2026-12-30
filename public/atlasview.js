@@ -436,6 +436,7 @@
         const all=projects();
         const links=window.xgitRelations?.find(x,{proof:info,projects:all,describe:lens.describe,allowed}) || [];
         body.append(small('只看当前项目的一层关联。引用和相似性都不保证兼容。'));
+        if(window.xgitCreator)body.append(action('creator','找同类 · 写稿',()=>go('creator',x.id)));
         body.append(action('versions','查看分支与维护版',()=>go('versions',x.id)));
         if (!links.length) body.append(box('xgv-banner','目前没有可靠的关联线索。可核验 README 或载入更多同类项目。'));
         const byId=new Map(all.map(p=>[p.id.toLowerCase(),p]));

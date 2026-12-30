@@ -235,7 +235,6 @@ article {
   pointer-events: none;
 }
 .repo,
-.tag,
 .dots {
   position: absolute;
   z-index: 1;
@@ -252,21 +251,70 @@ article {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.tag {
-  top: 12px;
-  right: 12px;
-  background: #1116;
-  backdrop-filter: blur(10px);
-  border-radius: 16px;
-  font: 500 12px/24px system-ui;
-  padding: 0 9px;
-  gap: 4px;
+/* The number is public. Only a confirmed personal Star fills the icon. */
+button.tag[data-act="ghStar"] {
+  --star-size: 1.25em;
+  position: relative;
+  display: inline-flex;
+  vertical-align: middle;
+  justify-content: flex-start;
+  width: fit-content;
+  max-width: 100%;
+  min-width: 44px;
+  min-height: 44px;
+  margin: 0;
+  padding: 4px 8px;
+  gap: 5px;
+  touch-action: manipulation;
+  color: var(--xg-ink, var(--ink, #212128));
+  font-size: max(13px, .875rem);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
-.tag svg {
-  width: 13px;
-  height: 13px;
-  fill: #fff;
+button.tag[data-act="ghStar"]:focus-visible {
+  outline: 2px solid var(--xg-accent, #254dab);
+  outline-offset: -2px;
 }
+button.tag[data-act="ghStar"] > svg {
+  width: var(--star-size);
+  height: var(--star-size);
+  color: var(--xg-muted, var(--hint, #606878));
+  fill: none;
+}
+button.tag[data-star="off"] > svg {
+  color: inherit;
+  stroke-width: 2.2;
+}
+button.tag[data-star="on"] > svg {
+  color: #ffca32;
+  fill: currentColor;
+  stroke: #9c6800;
+}
+button.tag[data-star="checking"] {
+  opacity: 1;
+  cursor: progress;
+}
+/* Keep the count readable and stationary while the account check is pending. */
+button.tag[data-star="checking"]::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 4px;
+  inset-block: 0;
+  margin-block: auto;
+  box-sizing: border-box;
+  width: calc(var(--star-size) + 8px);
+  height: calc(var(--star-size) + 8px);
+  border: 2px solid var(--xg-line, #dce2ec);
+  border-top-color: var(--xg-accent, #254dab);
+  border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  button.tag[data-star="checking"]::before { animation: gh-star-check .9s linear infinite; }
+}
+@keyframes gh-star-check { to { transform: rotate(360deg); } }
 .dots {
   left: 10px;
   top: 10px;
@@ -282,7 +330,7 @@ article {
 article h3 {
   font-size: 16px;
   line-height: 1.5;
-  margin: 10px 5px 7px;
+  margin: 4px 5px 7px;
   font-weight: 600;
   overflow-wrap: anywhere;
 }

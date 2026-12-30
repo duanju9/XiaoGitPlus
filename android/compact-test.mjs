@@ -180,8 +180,9 @@ if (process.argv[2]) {
     await tap('search'); await p.fill('#query','草稿'); await back();
     assert.equal(await p.evaluate(()=>scrollY),y);
     await tap('search'); await p.fill('#query','user:field'); await p.press('#query','Enter');
-    await p.waitForSelector('.xgc-identity'); await shot('search');
-    assert.equal(await columns(),1); assert.match(await p.locator('.xgc-identity').first().innerText(),/field\//);
+    await p.waitForSelector('article .xgf-why .xgf-id'); await shot('search');
+    assert.equal(await columns(),1); assert.match(await p.locator('article .xgf-why .xgf-id').first().innerText(),/^field\//);
+    assert.equal(await p.locator('article .xgc-identity').count(),0,'the author finder supplies the identity, no duplicate line');
     await back(); await p.waitForSelector(project); assert.equal(await p.evaluate(()=>scrollY),y);
     for (const [mode,size,count] of [['normal',20,1],['compact',16,2],['list',16,1]]) {
       await tap('me'); await tap('settings');

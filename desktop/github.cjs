@@ -34,7 +34,7 @@ function person(user) { return pick(user,['login','id','avatar_url']); }
 function publicRepo(r) {
   return r?.private===false && (!r.visibility || r.visibility==='public') && matches(REPO,r.full_name);
 }
-function metadata(r) { return pick(r,['full_name','private','visibility','description','language','stargazers_count','default_branch']); }
+function metadata(r) { return pick(r,['id','full_name','private','visibility','description','language','stargazers_count','default_branch']); }
 function issue(r) {
   const out=pick(r,['id','number','title','body','state','comments','created_at','updated_at','issue_url']);
   out.user=person(r.user);
@@ -100,6 +100,7 @@ function publicRoute(p) {
   requireThat(typeof raw==='boolean' && typeof path==='string' && path.length<=8192 && !/[^\x21-\x7e]|[\\#]/.test(path));
   const target=repoTarget(path);
   if(!raw && target)return {kind:'meta',...target};
+  if(!raw && /^\/search\/users\?per_page=10&q=[A-Za-z0-9][A-Za-z0-9-]{0,37}[A-Za-z0-9]%20in%3Alogin$/.test(path) && !path.includes('--'))return {kind:'authors'};
   const search=path.match(/^\/search\/repositories\?per_page=24&page=(?:[1-9]|[1-3]\d|40)(?:&sort=(?:stars|updated))?&q=(.+)$/);
   if(!raw && search){
     const q=decoded(search[1]),suffix=' archived:false is:public';
@@ -172,6 +173,10 @@ function publicData({kind,repo,id},data) {
     case 'meta':
       requireThat(visibleRepo(data) && (id?data.id===id:same(data.full_name,repo)),404);
       return repoView(data,true);
+    case 'authors':
+      requireThat(rows(data.items).length<=10,502);
+      return {items:data.items.filter(r=>visible(r)&&matches(/^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?$/i,r.login) &&
+        !r.login.includes('--') && ['User','Organization'].includes(r.type)).map(r=>pick(r,['login','type']))};
     case 'search':return {items:rows(data.items).filter(visibleRepo).map(r=>repoView(r))};
     case 'forks':return rows(data).filter(visibleRepo).map(r=>repoView(r,true));
     case 'releases':return rows(data).filter(published).map(releaseView);
@@ -298,7 +303,7 @@ function createGitHub({fetch=globalThis.fetch,activate=async()=>({})}={}) {
     valid(gen);
     const epoch=readGeneration;
     if(!token || !login || unauthorized)return {status:401,data:false};
-    const bucket=route.kind==='search'?'search':'core',paused=pauses.get(bucket);
+    const bucket=route.kind==='search'||route.kind==='authors'?'search':'core',paused=pauses.get(bucket);
     if(paused?.until>Date.now())return {status:429,data:false,...paused.info,retryAfter:Math.ceil((paused.until-Date.now())/1000)};
     const headers={Authorization:'Bearer '+token,'User-Agent':'XiaoGit-Desktop',
       Accept:raw?'application/vnd.github.raw+json':'application/vnd.github+json'};
@@ -451,7 +456,7 @@ function createGitHub({fetch=globalThis.fetch,activate=async()=>({})}={}) {
       }
     }
     // Never trust the renderer to have checked repository visibility or ownership.
-    const {data:meta}=await send(gen,'/repos/'+repo);
+    const {data:meta}=await send(gen,'/repos/'+repo).catch(e=>{if(star && e.status===404)throw new Failure(403);throw e;});
     requireThat(publicRepo(meta)&&same(meta.full_name,repo),403);
     if(graph){
       const {data}=await send(gen,path,method,{query:body.query,variables:body.variables});

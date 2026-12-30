@@ -1,8 +1,14 @@
-# 小Git书增强版 · iOS 2.3.0 测试版（构建号 32）
+# 小Git书增强版 · iOS 2.3.4 开发测试版（构建号 33）
 
 目标设备为运行 iOS / iPadOS 16.4 及以上的 ARM64 iPhone 或 iPad。**未签名 IPA 不能在 Safari 或「文件」中直接安装。** 本版未上架 App Store 或 TestFlight，尚未在 Apple 真机上验证签名、启动或运行。
 
-[下载 Xcode 工程（推荐）](https://github.com/duanju9/XiaoGitPlus/releases/download/v2.3.0/XiaoGitPlus-2.3.0-Xcode.zip) · [未签名 IPA](https://github.com/duanju9/XiaoGitPlus/releases/download/v2.3.0/XiaoGitPlus-2.3.0-iOS-unsigned.ipa) · [SHA-256](https://github.com/duanju9/XiaoGitPlus/releases/download/v2.3.0/SHA256SUMS.txt)
+[下载 Xcode 工程（推荐）](https://github.com/duanju9/XiaoGitPlus/releases/download/v2.3.4/XiaoGitPlus-2.3.4-Xcode.zip) · [未签名 IPA](https://github.com/duanju9/XiaoGitPlus/releases/download/v2.3.4/XiaoGitPlus-2.3.4-iOS-unsigned.ipa) · [SHA-256](https://github.com/duanju9/XiaoGitPlus/releases/download/v2.3.4/SHA256SUMS.txt)
+
+## 2.3.4：找一组同类，整理带出处的初稿
+
+1. 搜项目名、`@作者` 或 GitHub 主页。阅读 README 时可直接收藏仓库，不会顺便给项目加星。
+2. 从项目详情打开「找同类 · 写稿」。选择至多 3 个对照仓库，按需取 README 或深度取材。核对材料来自哪份文档、哪些还要实测。
+3. 点「整理素材」可在本机生成初稿。复制或导出前核对出处。iOS 文件保存、粘贴板和系统权限仍需真机验证。选择「AI 写稿」只会预填问题，手动发送时才会请求配置的模型，可能计费。
 
 ## 在自己的 Mac 上签名并安装
 

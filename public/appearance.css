@@ -84,6 +84,7 @@
   #labAdd summary,.lab-evidence a,.lab-evidence summary,.lab-refs a,.gh-body a,#ghCode b,#androidUpdate a) {color:var(--xg-accent);}
 :root[data-xg-theme=dark] :is(.trend-gain b,.lab-actions [data-act=labOpen],#labStatus,#ghMsg,#labContinue) {color:var(--xga-hot);}
 :root[data-xg-theme=dark] .trend-gain {color:#8ce1bd;}
+:root[data-xg-theme=dark] button.tag[data-star=on] > svg {stroke:currentColor;}
 :root[data-xg-theme=dark] .lab-evidence small {color:#ffd59a;}
 :root[data-xg-theme=dark] :is(#syncMessage,#labFiles [data-unpin],.fav-tags [data-state=using]) {background:#183d35; color:#9ee7c8;}
 :root[data-xg-theme=dark] #syncMessage.sync-error {background:var(--xga-blush); color:var(--xga-hot);}
@@ -106,7 +107,7 @@
   background:var(--xga-blush); color:var(--xga-hot);
 }
 :root[data-xg-theme=dark] #xgit-reader .xr-primary {background:#ba2047; color:white;}
-:root[data-xg-theme=dark] #xgit-reader .xr-starred {background:#48351f; color:#ffd69c;}
+:root[data-xg-theme=dark] #xgit-reader .xr-starred {background:#48351f; color:#ffcf4a;}
 :root[data-xg-theme=dark] #xgit-reader :is(.xr-success,.xr-state) {background:#183d35; color:#9ee7c8;}
 :root[data-xg-theme=dark] #xgit-reader .xr-closed {background:#3e3055; color:#e1c5ff;}
 :root[data-xg-theme=dark] #xgit-reader .xr-error {color:var(--xga-hot);}
@@ -137,7 +138,7 @@
 :root[data-xg-layout=compact] #feed .feed-group {column-gap:10px;}
 :root[data-xg-layout=compact] #feed article {margin-bottom:14px;}
 :root[data-xg-layout=compact] #feed .cover {width:100%; height:clamp(96px,28vw,146px); border-radius:12px;}
-:root[data-xg-layout=compact] #feed h3 {font-size:15px; margin:6px 2px 4px;}
+:root[data-xg-layout=compact] #feed h3 {font-size:15px; margin:3px 2px 4px;}
 :root[data-xg-layout=compact] #feed .project-copy {margin:0 2px 5px; font-size:14px; line-height:1.5;}
 :root[data-xg-layout=compact] #feed .lab-actions {margin:5px 0 0; gap:4px;}
 :root[data-xg-layout=compact] #feed .lab-actions button {min-height:36px; padding:6px 8px;}
@@ -152,9 +153,9 @@
   border-bottom:1px solid var(--xg-line); padding-block:12px; margin:0 0 6px; align-items:start;
 }
 :root[data-xg-layout=list] #feed article > * {grid-column:2; min-width:0; margin:0;}
+:root[data-xg-layout=list] #feed article > .tag {min-width:44px;}
 :root[data-xg-layout=list] #feed .cover {grid-column:1; grid-row:1 / span 4; height:124px; width:100%; border-radius:12px;}
 :root[data-xg-layout=list] #feed .cover .repo {left:7px; bottom:7px; max-width:calc(100% - 14px); font-size:13px;}
-:root[data-xg-layout=list] #feed .cover .tag {right:5px; top:5px; font-size:12px; padding-inline:6px;}
 :root[data-xg-layout=list] #feed .cover .dots {left:4px; top:4px;}
 :root[data-xg-layout=list] #feed .cover:has(.poster:only-child) .poster {justify-content:center; padding:0;}
 :root[data-xg-layout=list] #feed .trend-gain {flex-wrap:wrap; gap:4px; overflow-wrap:anywhere;}
@@ -162,7 +163,6 @@
 @media (max-width:570px) {
   :root[data-xg-layout=list] #feed article {grid-template-columns:clamp(76px,25vw,108px) minmax(0,1fr); column-gap:9px;}
   :root[data-xg-layout=list] #feed .cover {grid-row:1 / span 2; height:90px;}
-  :root[data-xg-layout=list] #feed .cover:is(:hover,:focus-within) .tag {visibility:hidden;}
   :root[data-xg-layout=list] #feed article > :is(.fav-card,.meta,.lab-actions) {grid-column:1 / -1;}
 }
 

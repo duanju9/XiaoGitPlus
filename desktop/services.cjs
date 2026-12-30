@@ -32,9 +32,10 @@ async function translate(texts){
 async function chat(base,token,body){
   const url=external(base);
   if(!url||url.search||url.hash||typeof token!=='string'||!/^[!-~]{1,4096}$/.test(token)||typeof body!=='string'||body.length>120000)throw Error();
-  if(!Array.isArray(JSON.parse(body).messages))throw Error();
+  const input=JSON.parse(body);
+  if(!Array.isArray(input.messages))throw Error();
   const r=await fetch(base+'/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
-    body,redirect:'error',credentials:'omit',signal:AbortSignal.timeout(65000)});
+    body,redirect:'error',credentials:'omit',signal:AbortSignal.timeout(input.max_tokens>600 ? 300000 : 65000)});
   if(!r.ok){await r.body?.cancel();return {status:r.status,body:''};}
   return {status:r.status,body:await read(r,1048576)};
 }
